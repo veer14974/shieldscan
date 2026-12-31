@@ -17,6 +17,7 @@ class WatchWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             if (ScanRepository.state.value.scannedAt == 0L && ScanRepository.state.value.loaded) return Result.success() // wait for the user's first scan
             ScanRepository.scanAll(true)
         } else ScanRepository.scanChanged()
+        app.shieldscan.watch.Watches.sync()
         return Result.success()
     }
 

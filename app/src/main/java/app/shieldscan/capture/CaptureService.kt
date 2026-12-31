@@ -21,6 +21,9 @@ import app.shieldscan.ScanRepository
 import app.shieldscan.scan.ThreatMatch
 import app.shieldscan.threat.Settings
 import app.shieldscan.threat.ThreatDb
+import app.shieldscan.watch.HostUse
+import app.shieldscan.watch.Watches
+import kotlinx.coroutines.flow.update
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -35,102 +38,143 @@ import kotlin.concurrent.thread
 
 /** A VPN that goes nowhere: traffic is recorded and checked on the phone, then sent on its normal way. */
 class CaptureService : VpnService() {
-    private var tun: ParcelFileDescriptor? = null
-    private var engine: Forwarder? = null
-    private var pcap: Pcap? = null
-    @Volatile private var active = false
+    private var session: Session? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) { stopCapture(); stopSelf(); return START_NOT_STICKY }
-        if (active) return START_NOT_STICKY
-        try {
-            check(Integrity.verified(this)) { "This copy of ShieldScan has been modified and will not run." }
-            val n = Notifications.capture(this)
-            if (Build.VERSION.SDK_INT >= 34) startForeground(Notifications.CAPTURE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
-            else startForeground(Notifications.CAPTURE_ID, n)
-            startCapture()
-        } catch (e: Exception) {
-            Log.e(TAG, "Capture could not start", e)
-            stopCapture()
-            Captures.flow.value = Captures.state.value.copy(running = false, error = e.message ?: e.javaClass.simpleName)
-            stopSelf()
+        val watched = Watches.toCapture()
+        when (intent?.action) {
+            // Stopping a full capture goes back to watching new apps, if there are any.
+            ACTION_STOP -> if (watched.isEmpty() || !Watches.canCapture()) quit() else switchTo(false, watched)
+            ACTION_WATCH -> {
+                val now = session
+                if (now?.full == true) return START_NOT_STICKY // it covers every app already
+                if (watched.isEmpty() || !Watches.canCapture()) { foreground(false, watched); quit() }
+                else if (now?.watched != watched) switchTo(false, watched)
+            }
+            else -> if (session?.full != true) switchTo(true, watched)
         }
         return START_NOT_STICKY
     }
 
-    private fun startCapture() {
-        // IPv6 is carried when the phone has it. Otherwise it stays unrouted, so apps use IPv4 at once.
-        val cm = getSystemService(ConnectivityManager::class.java)
-        val v6 = cm.getLinkProperties(cm.activeNetwork)?.routes.orEmpty().any { it.isDefaultRoute && it.destination.address.address.size == 16 }
-        val fd = Builder().setSession("ShieldScan capture").setMtu(Forwarder.MTU)
-            .addAddress(TUN_ADDRESS, 30).addRoute("0.0.0.0", 0).addDnsServer(TUN_DNS)
-            .apply { if (v6) addAddress(TUN_ADDRESS6, 126).addRoute("::", 0) }
-            .addDisallowedApplication(packageName) // our own downloads and forwarding sockets go out directly
-            .setBlocking(false).setMetered(false)
-            .apply {
-                // Apps the user left out keep their normal connection, so sensitive ones (calls, some
-                // messengers) are not disturbed. They will not appear in the capture list.
-                for (pkg in Settings.excluded(this@CaptureService)) runCatching { addDisallowedApplication(pkg) }
-            }
-            .establish() ?: throw IOException("Android did not allow the capture VPN")
-        tun = fd
-        active = true
-        val dir = File(filesDir, "captures").apply { mkdirs() }
-        dir.listFiles().orEmpty().sortedByDescending { it.name }.drop(KEEP - 1).forEach { it.delete() }
-        val file = Pcap(File(dir, "capture-${SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())}.pcap"), PCAP_LIMIT)
-        pcap = file
-        val watcher = Watcher(file, FileOutputStream(fd.fileDescriptor))
-        val forwarder = Forwarder(watcher, VIRTUAL_DNS)
-        engine = forwarder
-        Captures.flow.value = CaptureState(running = true, file = file.file.path)
-
-        thread(name = "forwarder") {
-            try { forwarder.run() } catch (e: Exception) { Log.e(TAG, "Forwarder failed", e); fail(e) }
-        }
-        thread(name = "tun-reader") {
-            // Polling, not a blocking read: a read in progress would keep the VPN up after Stop.
-            val poll = arrayOf(StructPollfd().apply { this.fd = fd.fileDescriptor; events = OsConstants.POLLIN.toShort() })
-            val buf = ByteArray(32_768)
-            try {
-                while (active) {
-                    if (Os.poll(poll, 300) == 0) continue
-                    val n = try { Os.read(fd.fileDescriptor, buf, 0, buf.size) }
-                        catch (e: ErrnoException) { if (e.errno == OsConstants.EAGAIN) continue else throw e }
-                    if (n <= 0) continue
-                    val p = buf.copyOf(n)
-                    file.add(p)
-                    forwarder.offer(p)
-                }
-            } catch (e: ErrnoException) { if (active) fail(e) }
-            finally { runCatching { fd.close() } }
-        }
-        thread(name = "capture-ui") {
-            while (active) { Thread.sleep(1000); watcher.publish(true) }
-            watcher.publish(false)
+    private fun foreground(full: Boolean, watched: Map<String, Int>) {
+        val n = if (full) Notifications.capture(this) else Notifications.watching(this, Watches.active().filter { it.pkg in watched }.map { it.label })
+        try {
+            if (Build.VERSION.SDK_INT >= 34) startForeground(Notifications.CAPTURE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
+            else startForeground(Notifications.CAPTURE_ID, n)
+        } catch (e: IllegalStateException) {
+            // Newer Android may refuse this while the app is in the background. The capture can still run:
+            // real-time protection keeps the app alive, and Android itself holds on to an active VPN.
+            if (full) throw e
+            Log.w(TAG, "Watching without a notification of its own", e)
         }
     }
 
-    private fun fail(e: Exception) {
-        stopCapture()
-        Captures.flow.value = Captures.state.value.copy(running = false, error = "Capture stopped: ${e.message}")
+    private fun switchTo(full: Boolean, watched: Map<String, Int>) {
+        val old = session
+        try {
+            check(Integrity.verified(this)) { "This copy of ShieldScan has been modified and will not run." }
+            foreground(full, watched)
+            session = Session(full, watched) // Android swaps the VPNs, so there is no gap
+            old?.close()
+        } catch (e: Exception) {
+            Log.e(TAG, "Capture could not start", e)
+            if (full) Captures.flow.value = Captures.state.value.copy(error = e.message ?: e.javaClass.simpleName)
+            quit()
+        }
+    }
+
+    private fun quit() {
+        session?.close(); session = null
+        stopForeground(Service.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
-    @Synchronized private fun stopCapture() {
-        if (!active && tun == null) return
-        active = false
-        engine?.stop(); engine = null
-        tun = null // the reader thread closes it
-        runCatching { pcap?.close() }
-        Captures.flow.value = Captures.state.value.copy(running = false)
-        stopForeground(Service.STOP_FOREGROUND_REMOVE)
+    override fun onRevoke() = quit() // another VPN took over
+    override fun onDestroy() { session?.close(); session = null; super.onDestroy() }
+
+    /** One VPN and its threads. A full capture takes every app; otherwise only [watched] ones go through it. */
+    private inner class Session(val full: Boolean, val watched: Map<String, Int>) {
+        @Volatile var active = true; private set
+        private val fd: ParcelFileDescriptor
+        private val pcap: Pcap?
+        private val watcher: Watcher
+        private val forwarder: Forwarder
+
+        init {
+            // IPv6 is carried when the phone has it. Otherwise it stays unrouted, so apps use IPv4 at once.
+            val cm = getSystemService(ConnectivityManager::class.java)
+            val v6 = cm.getLinkProperties(cm.activeNetwork)?.routes.orEmpty().any { it.isDefaultRoute && it.destination.address.address.size == 16 }
+            val b = Builder().setSession("ShieldScan capture").setMtu(Forwarder.MTU)
+                .addAddress(TUN_ADDRESS, 30).addRoute("0.0.0.0", 0).addDnsServer(TUN_DNS)
+                .setBlocking(false).setMetered(false)
+            if (v6) b.addAddress(TUN_ADDRESS6, 126).addRoute("::", 0)
+            if (full) {
+                b.addDisallowedApplication(packageName) // our own downloads and forwarding sockets go out directly
+                // Apps the user left out keep their normal connection and do not appear in the list.
+                for (pkg in Settings.excluded(this@CaptureService)) runCatching { b.addDisallowedApplication(pkg) }
+            } else {
+                // Without a single allowed app Android would send everything here, so that must never happen.
+                val n = watched.keys.count { runCatching { b.addAllowedApplication(it) }.isSuccess }
+                if (n == 0) throw IOException("The watched app is gone")
+            }
+            fd = b.establish() ?: throw IOException("Android did not allow the capture VPN")
+            val dir = File(filesDir, "captures").apply { mkdirs() }
+            pcap = if (!full) null else {
+                dir.listFiles { f -> f.name.startsWith("capture-") }.orEmpty().sortedByDescending { it.name }.drop(KEEP - 1).forEach { it.delete() }
+                Pcap(File(dir, "capture-${SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())}.pcap"), PCAP_LIMIT)
+            }
+            watcher = Watcher(this, pcap, FileOutputStream(fd.fileDescriptor))
+            forwarder = Forwarder(watcher, VIRTUAL_DNS)
+            if (full) Captures.flow.value = CaptureState(running = true, file = pcap!!.file.path)
+            else Captures.flow.value = Captures.state.value.copy(watching = watched.keys)
+
+            thread(name = "forwarder") {
+                try { forwarder.run() } catch (e: Exception) { Log.e(TAG, "Forwarder failed", e); fail(e) }
+            }
+            thread(name = "tun-reader") {
+                // Polling, not a blocking read: a read in progress would keep the VPN up after Stop.
+                val poll = arrayOf(StructPollfd().apply { this.fd = this@Session.fd.fileDescriptor; events = OsConstants.POLLIN.toShort() })
+                val buf = ByteArray(32_768)
+                try {
+                    while (active) {
+                        if (Os.poll(poll, 1000) == 0) continue
+                        val n = try { Os.read(fd.fileDescriptor, buf, 0, buf.size) }
+                            catch (e: ErrnoException) { if (e.errno == OsConstants.EAGAIN) continue else throw e }
+                        if (n <= 0) continue
+                        val p = buf.copyOf(n)
+                        pcap?.add(p)
+                        forwarder.offer(p)
+                    }
+                } catch (e: ErrnoException) { if (active) fail(e) }
+                finally { runCatching { fd.close() } }
+            }
+            thread(name = "capture-ui") {
+                while (active) { Thread.sleep(1000); watcher.publish() }
+                watcher.publish(); watcher.close()
+            }
+        }
+
+        private fun fail(e: Exception) {
+            if (!active) return
+            val mine = this
+            android.os.Handler(mainLooper).post {
+                if (session !== mine) return@post
+                quit()
+                if (full) Captures.flow.value = Captures.state.value.copy(error = "Capture stopped: ${e.message}")
+            }
+        }
+
+        fun close() {
+            if (!active) return
+            active = false
+            forwarder.stop()
+            // The reader thread closes the tunnel, and the last publish closes the recordings.
+            Captures.flow.update { if (full) it.copy(running = false) else it.copy(watching = emptySet()) }
+        }
     }
 
-    override fun onRevoke() { stopCapture(); stopSelf() } // another VPN took over
-    override fun onDestroy() { stopCapture(); super.onDestroy() }
-
     /** Runs on the forwarder thread, apart from [publish]. */
-    private inner class Watcher(private val file: Pcap, private val out: FileOutputStream) : Host {
+    private inner class Watcher(private val session: Session, private val file: Pcap?, private val out: FileOutputStream) : Host {
         private val cm = getSystemService(ConnectivityManager::class.java)
         private val block get() = Settings.block(this@CaptureService)
         private val names = object : LinkedHashMap<InetAddress, String>(256, .75f, true) {
@@ -141,10 +185,13 @@ class CaptureService : VpnService() {
         private val apps = HashMap<Int, Pair<String, String?>>()
         private val flagged = ScanRepository.state.value.reports.filter { it.needsAttention }.map { it.packageName }.toSet()
         private var nextId = 0
+        /** One recording for each watched app, by user id. It goes on where an earlier session stopped. */
+        private val recordings = Watches.active().filter { it.pkg in session.watched }.associate { it.uid to Pcap(Watches.recording(it), PCAP_LIMIT, append = true) }
+        private var lastPublish = System.currentTimeMillis()
 
         override fun toApp(packet: ByteArray) {
-            file.add(packet)
-            try { out.write(packet) } catch (e: IOException) { if (active) throw e }
+            file?.add(packet)
+            try { out.write(packet) } catch (e: IOException) { if (session.active) throw e }
         }
         override fun protect(s: SocketChannel) { this@CaptureService.protect(s.socket()) }
         override fun protect(s: DatagramChannel) { this@CaptureService.protect(s.socket()) }
@@ -182,6 +229,8 @@ class CaptureService : VpnService() {
             private val dns = port == 53
             private var entry: Entry? = null
             override var allowed = true; private set
+            private val recording = recordings[uid]
+            override fun packet(raw: ByteArray) { recording?.add(raw) }
 
             init {
                 if (!dns) {
@@ -240,16 +289,35 @@ class CaptureService : VpnService() {
             override fun bytes(up: Int, down: Int) = synchronized(seen) { entry?.let { it.up += up; it.down += down; it.last = System.currentTimeMillis() }; Unit }
         }
 
-        fun publish(running: Boolean) {
+        fun publish() {
+            val now = System.currentTimeMillis()
+            for ((uid, recording) in recordings) {
+                val news = synchronized(seen) { seen.values.filter { it.uid == uid }.mapNotNull(Entry::news) }
+                Watches.traffic(uid, news, (now - lastPublish).coerceIn(0, 60_000))
+                runCatching { recording.flush() }
+            }
+            lastPublish = now
+            val file = file ?: return // no full recording while only watching
             val rows = synchronized(seen) { seen.values.map(Entry::freeze) }.sortedWith(compareByDescending<Connection> { Flag.THREAT in it.flags }.thenByDescending { it.last })
-            runCatching { if (running) file.flush() }
-            Captures.flow.value = Captures.state.value.copy(running = running && active, connections = rows, fileSize = file.size, fileFull = file.full)
+            if (session.active) runCatching { file.flush() }
+            Captures.flow.update { if (it.file != file.file.path) it else it.copy(running = session.active, connections = rows, fileSize = file.size, fileFull = file.full) }
         }
+
+        fun close() { runCatching { file?.close() }; recordings.values.forEach { runCatching { it.close() } }; Watches.save() }
     }
 
     private class Entry(val id: Int, val uid: Int, val app: String, val pkg: String?, val host: String?, val ip: String, val port: Int, val proto: Int) {
         var count = 0; var up = 0L; var down = 0L; var last = 0L
         val flags = LinkedHashSet<Flag>(); var threat: ThreatMatch? = null; var blocked = false
+        private var toldUp = 0L; private var toldDown = 0L; private var toldThreat = false
+        /** What the watch has not been told yet, or null if nothing changed. */
+        fun news(): HostUse? {
+            val u = up - toldUp; val d = down - toldDown
+            if (u <= 0 && d <= 0 && (threat == null || toldThreat)) return null
+            toldUp = up; toldDown = down; toldThreat = threat != null
+            val notes = flags.filter { it != Flag.THREAT && it != Flag.FLAGGED_APP && (it != Flag.ODD_PORT || proto == TCP) }.map { it.label }.toSet()
+            return HostUse(host ?: ip, port, u.coerceAtLeast(0), d.coerceAtLeast(0), last, last, notes, threat?.run { "$label ($source)" }, blocked)
+        }
         fun pendingUp() = if (count == 0) up else 0
         fun pendingDown() = if (count == 0) down else 0
         fun freeze() = Connection(id, uid, app, pkg, host, ip, port, proto, count, up, down, last, flags.toSet(), threat, blocked)
@@ -258,6 +326,7 @@ class CaptureService : VpnService() {
     companion object {
         private const val TAG = "Capture"
         private const val ACTION_STOP = "stop"
+        private const val ACTION_WATCH = "watch"
         private const val TUN_ADDRESS = "10.111.222.1"
         private const val TUN_ADDRESS6 = "fd6f:de01::1"
         private const val TUN_DNS = "10.111.222.2"
@@ -271,5 +340,13 @@ class CaptureService : VpnService() {
         fun start(c: Context) = ContextCompat.startForegroundService(c, Intent(c, CaptureService::class.java))
         fun stopIntent(c: Context): Intent = Intent(c, CaptureService::class.java).setAction(ACTION_STOP)
         fun stop(c: Context) { c.startService(stopIntent(c)) }
+
+        /** Brings the service in line with the apps that are being watched. */
+        internal fun syncWatch(c: Context, wanted: Boolean) {
+            if (!wanted && Captures.state.value.watching.isEmpty()) return
+            if (wanted && !Watches.canCapture()) return
+            val i = Intent(c, CaptureService::class.java).setAction(ACTION_WATCH)
+            try { c.startService(i) } catch (e: IllegalStateException) { Log.w(TAG, "Cannot start from the background now", e) }
+        }
     }
 }

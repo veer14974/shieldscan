@@ -25,6 +25,8 @@ data class AppReport(
     val methodsRead: Int, val trusted: Boolean, val adminOn: Boolean,
     /** True for an app file that was checked without being installed. */
     val isFile: Boolean = false,
+    /** Keys into [SensitiveAccess]: everything sensitive the app may ask for, granted or not. */
+    val sensitive: List<String> = emptyList(),
 ) {
     val trustKey get() = "$packageName/$cert"
     val needsAttention get() = verdict == Verdict.MALICIOUS || (!trusted && verdict >= Verdict.SUSPICIOUS)
@@ -126,7 +128,11 @@ class Scanner(private val context: Context, private val rootGranted: Set<String>
             hashes.first(), cert, a.verdict, a.score, a.root, a.findings,
             code.capabilities.map { Finding(it.key.label, it.value.joinToString("\n"), 0) },
             (if (isFile) requested.toList() else granted).filter { isDangerous(it) }.map { it.substringAfterLast('.') }.sorted(),
-            code.hosts.size, code.methodsRead, "$packageName/$cert" in trusted, facts.adminOn, isFile)
+            code.hosts.size, code.methodsRead, "$packageName/$cert" in trusted, facts.adminOn, isFile,
+            SensitiveAccess.keys(requested.toList() + info.services.orEmpty().mapNotNull { it.permission }.mapNotNull {
+                when (it) { "android.permission.BIND_ACCESSIBILITY_SERVICE" -> "ACCESSIBILITY"; "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" -> "NOTIFICATIONS"
+                    "android.permission.BIND_VPN_SERVICE" -> "BIND_VPN_SERVICE"; else -> null }
+            } + if (facts.declaresAdmin) listOf("ADMIN") else emptyList()))
     }
 
     private fun isDangerous(p: String) = try {
