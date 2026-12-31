@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -47,7 +48,7 @@ data class ScanState(
 
 sealed interface FileScan {
     data object None : FileScan
-    data object Working : FileScan
+    class Working : FileScan
     /** [apk] is our own copy; [message] tells how installing it went. */
     data class Done(val report: AppReport, val apk: File, val installing: Boolean = false, val message: String? = null) : FileScan
     data class Failed(val why: String) : FileScan
@@ -66,7 +67,10 @@ object ScanRepository {
 
     fun init(context: Context) {
         ctx = context.applicationContext
-        ctx.cacheDir.listFiles { f -> f.name.startsWith("check") }.orEmpty().forEach { it.delete() } // left from an earlier run
+        val resume = File(ctx.cacheDir, RESUME).takeIf { System.currentTimeMillis() - it.lastModified() < 15 * 60_000 }?.let { runCatching { File(ctx.cacheDir, it.readText()) }.getOrNull() }?.takeIf { it.isFile }
+        File(ctx.cacheDir, RESUME).delete()
+        ctx.cacheDir.listFiles { f -> f.name.startsWith("check") && f != resume }.orEmpty().forEach { it.delete() } // left from an earlier run
+        if (resume != null) checkFile { resume }
         scope.launch(Dispatchers.IO) { lock.withLock {
             ThreatDb.load(ctx)
             val (at, saved) = runCatching { read(file.readText()) }.getOrDefault(0L to emptyList())
@@ -143,24 +147,38 @@ object ScanRepository {
 
     /** Checks an app file the user picked or shared, before it is installed. */
     fun scanFile(uri: android.net.Uri) {
-        closeFile()
-        _state.update { it.copy(file = FileScan.Working) }
-        scope.launch(Dispatchers.IO) {
-            awaitLoaded()
-            val tmp = File.createTempFile("check", ".apk", ctx.cacheDir)
-            val result = try {
-                if (ThreatDb.state.value.total == 0) ThreatDb.update(ctx)
+        checkFile {
+            File.createTempFile("check", ".apk", ctx.cacheDir).also { tmp -> try {
                 val input = ctx.contentResolver.openInputStream(uri) ?: throw java.io.IOException("The file could not be opened")
                 input.use { i -> tmp.outputStream().use { o ->
                     val buf = ByteArray(1 shl 16); var n = 0L
                     while (true) { val k = i.read(buf); if (k < 0) break; n += k; if (n > MAX_FILE) throw java.io.IOException("The file is larger than 1 GB"); o.write(buf, 0, k) }
                 } }
-                Scanner(ctx).scanFile(tmp, "An app file, not installed")?.let { FileScan.Done(it, tmp) } ?: FileScan.Failed("This file is not an Android app, or it is damaged.")
-            } catch (e: Throwable) { Log.w("Scan", "Could not check a file", e); FileScan.Failed(e.message ?: "The file could not be read") }
-            if (result !is FileScan.Done) tmp.delete()
-            _state.update { it.copy(file = result) }
+            } catch (e: Throwable) { tmp.delete(); throw e } }
         }
     }
+
+    /** [get] supplies our own copy of the file, which is deleted unless it ends up in the report on screen. */
+    private fun checkFile(get: () -> File) {
+        closeFile()
+        val mine = FileScan.Working()
+        _state.update { it.copy(file = mine) }
+        scope.launch(Dispatchers.IO) {
+            awaitLoaded()
+            var tmp: File? = null
+            val result = try {
+                tmp = get()
+                if (ThreatDb.state.value.total == 0) ThreatDb.update(ctx)
+                Scanner(ctx).scanFile(tmp, "An app file, not installed")?.let { FileScan.Done(it, tmp) } ?: FileScan.Failed("This file is not an Android app, or it is damaged.")
+            } catch (e: Throwable) { Log.w("Scan", "Could not check a file", e); FileScan.Failed(if (e is SecurityException) "The other app did not give ShieldScan access to this file. Use \"Choose a file\" on the Home screen instead." else "The file could not be read.") }
+            // The user may have closed this check or started another one meanwhile.
+            val shown = _state.updateAndGet { if (it.file === mine) it.copy(file = result) else it }.file === result
+            if (result !is FileScan.Done || !shown) tmp?.delete()
+        }
+    }
+    /** Android restarts ShieldScan when the user lets it install apps. The report then comes back by itself. */
+    fun keepFileForRestart() { (state.value.file as? FileScan.Done)?.let { runCatching { File(ctx.cacheDir, RESUME).writeText(it.apk.name) } } }
+    private const val RESUME = "resume"
     fun closeFile() { (state.value.file as? FileScan.Done)?.apk?.delete(); _state.update { it.copy(file = FileScan.None) } }
 
     /** Goes ahead with the file that was just checked. Android asks for a last confirmation. */

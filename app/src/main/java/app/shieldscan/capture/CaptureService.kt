@@ -95,6 +95,7 @@ class CaptureService : VpnService() {
     /** One VPN and its threads. A full capture takes every app; otherwise only [watched] ones go through it. */
     private inner class Session(val full: Boolean, val watched: Map<String, Int>) {
         @Volatile var active = true; private set
+        private val names = watched.keys.toSet()
         private val fd: ParcelFileDescriptor
         private val pcap: Pcap?
         private val watcher: Watcher
@@ -126,7 +127,7 @@ class CaptureService : VpnService() {
             watcher = Watcher(this, pcap, FileOutputStream(fd.fileDescriptor))
             forwarder = Forwarder(watcher, VIRTUAL_DNS)
             if (full) Captures.flow.value = CaptureState(running = true, file = pcap!!.file.path)
-            else Captures.flow.value = Captures.state.value.copy(watching = watched.keys)
+            else Captures.flow.value = Captures.state.value.copy(watching = names)
 
             thread(name = "forwarder") {
                 try { forwarder.run() } catch (e: Exception) { Log.e(TAG, "Forwarder failed", e); fail(e) }
@@ -169,7 +170,7 @@ class CaptureService : VpnService() {
             active = false
             forwarder.stop()
             // The reader thread closes the tunnel, and the last publish closes the recordings.
-            Captures.flow.update { if (full) it.copy(running = false) else it.copy(watching = emptySet()) }
+            Captures.flow.update { if (full) it.copy(running = false) else if (it.watching === names) it.copy(watching = emptySet()) else it } // a newer session may have taken over
         }
     }
 
@@ -186,7 +187,7 @@ class CaptureService : VpnService() {
         private val flagged = ScanRepository.state.value.reports.filter { it.needsAttention }.map { it.packageName }.toSet()
         private var nextId = 0
         /** One recording for each watched app, by user id. It goes on where an earlier session stopped. */
-        private val recordings = Watches.active().filter { it.pkg in session.watched }.associate { it.uid to Pcap(Watches.recording(it), PCAP_LIMIT, append = true) }
+        private val recordings = Watches.active().filter { it.pkg in session.watched }.associate { it.uid to Pcap.share(Watches.recording(it), PCAP_LIMIT) }
         private var lastPublish = System.currentTimeMillis()
 
         override fun toApp(packet: ByteArray) {
@@ -303,7 +304,7 @@ class CaptureService : VpnService() {
             Captures.flow.update { if (it.file != file.file.path) it else it.copy(running = session.active, connections = rows, fileSize = file.size, fileFull = file.full) }
         }
 
-        fun close() { runCatching { file?.close() }; recordings.values.forEach { runCatching { it.close() } }; Watches.save() }
+        fun close() { runCatching { file?.close() }; recordings.values.forEach { runCatching { Pcap.release(it) } }; Watches.save() }
     }
 
     private class Entry(val id: Int, val uid: Int, val app: String, val pkg: String?, val host: String?, val ip: String, val port: Int, val proto: Int) {

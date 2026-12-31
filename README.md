@@ -23,9 +23,10 @@ uninstall it from inside ShieldScan.
 | Phone health | `scan/DeviceCheck.kt` checks screen lock, security-patch age, USB debugging and network proxy |
 | Threat databases | `threat/ThreatDb.kt` downloads and stores ~162,000 indicators, updated daily |
 | Packet capture | `capture/` is a local VPN that records to `.pcap`, names the app behind each connection, and blocks known threats. IPv4 and IPv6, with a per-app bypass list |
-| Check a file | Scan a downloaded `.apk`, or share one to ShieldScan, **before** installing it |
+| Check before installing | Open or share an `.apk` with ShieldScan, read what it can access in plain words, then choose **Install** or **Don't install** |
+| Watch new apps | `watch/` follows each newly installed app for 24 hours: records its traffic only, warns about dangerous addresses and newly gained access, then sends a summary |
 | Real-time protection | A light foreground service re-scans apps the moment they are installed |
-| Watching | New apps are also checked within ~15 minutes, and everything is rescanned daily |
+| Catching up | New apps are also checked within ~15 minutes, and everything is rescanned daily |
 
 ## Security of the app itself
 
@@ -37,8 +38,9 @@ uninstall it from inside ShieldScan.
   appears and online lookups and capture refuse to run.
 - **Transport.** HTTPS only (`usesCleartextTraffic=false`); the HTTP layer rejects any non-HTTPS URL and
   will not follow a redirect on a request that carries an API key, so a key can't leak to another host.
-- **Least exposure.** Only `MainActivity` is exported (launcher, and to receive a shared `.apk`). All
-  `PendingIntent`s are immutable. The install-watcher receives only protected system broadcasts and is
+- **Least exposure.** Only `MainActivity` is exported (launcher, and to receive an `.apk`).
+  `PendingIntent`s are immutable, except the one Android's installer must add its result to; that one
+  can only reach a private receiver. The install-watcher receives only protected system broadcasts and is
   registered `NOT_EXPORTED`. API keys live in private storage and are excluded from backups.
 - **Hostile input.** The capture engine and `DexAnalyzer` treat all packet, TLS, DNS and bytecode data
   as hostile: bounds are checked and parsing is fuzzed in the tests.
@@ -61,6 +63,13 @@ fingerprint is sent, and only when you tap "Look up". Some lists are non-commerc
 
 ## Limits
 
+- **It does not run apps in a sandbox.** Android lets no ordinary app do that. ShieldScan reads an app's code
+  and permissions without running it, and then watches how it behaves.
+- **Installs from the Play Store and other stores cannot be paused.** Those apps are checked right after they
+  are installed, and the notification offers to uninstall them. Install or Don't install works for `.apk` files;
+  split packages (`.apks`, `.xapk`) are not supported.
+- The 24-hour watch is off until you switch it on, and needs Android's VPN permission. If another VPN is in use,
+  traffic is not recorded, but permissions are still followed. Each recording stops growing at 50 MB.
 - Android lets no app delete another silently; uninstall opens the system confirmation.
 - Captured HTTPS content stays encrypted — the app sees who is contacted and how much, not the contents.
 - During a capture no other VPN can run, and ShieldScan's own traffic is not shown. A few apps (some
@@ -74,7 +83,7 @@ fingerprint is sent, and only when you tap "Look up". Some lists are non-commerc
 Android SDK 36 and JDK 17+.
 
     ./gradlew :app:assembleRelease      # app/build/outputs/apk/release/
-    ./gradlew :app:testDebugUnitTest    # 35 unit tests; add -Plive to also download every free feed
+    ./gradlew :app:testDebugUnitTest    # 45 unit tests; one of them, which downloads every free feed, only runs with -Plive
 
 A fresh clone builds an **unsigned** release (and the tamper check stays off, hash empty). To sign and
 turn on the tamper check, make your own keystore and point `keystore.properties` at it:
@@ -97,5 +106,5 @@ Keep `app/build/outputs/mapping/release/mapping.txt` for each release to de-obfu
 
 ## License
 
-MIT (see `LICENSE`). Note that several bundled threat feeds are free for non-commercial use only; review
+MIT (see `LICENSE`). Note that several of the threat feeds it downloads are free for non-commercial use only; review
 each source's terms before distributing the app commercially.

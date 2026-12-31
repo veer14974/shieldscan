@@ -29,6 +29,18 @@ class Pcap(val file: File, private val limit: Long, append: Boolean = false) : C
     private fun le(n: Int) = ByteBuffer.allocate(n).order(ByteOrder.LITTLE_ENDIAN)
 
     companion object {
+        private val open = HashMap<File, Pair<Pcap, Int>>()
+
+        /** Continues the recording in [f]. Two captures that overlap for a moment share one writer. End with [release]. */
+        fun share(f: File, limit: Long): Pcap = synchronized(open) {
+            val (p, n) = open[f] ?: (Pcap(f, limit, append = true) to 0)
+            open[f] = p to n + 1; p
+        }
+        fun release(p: Pcap) = synchronized(open) {
+            val n = open[p.file]?.second ?: return
+            if (n > 1) open[p.file] = p to n - 1 else { open.remove(p.file); p.close() }
+        }
+
         /** Cuts [f] after its last whole packet and returns the length, or 0 if there is nothing to keep. */
         internal fun intact(f: File): Long {
             if (f.length() < 24) return 0
