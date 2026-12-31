@@ -20,10 +20,15 @@ data class CaptureState(
     val file: String? = null, val fileSize: Long = 0, val fileFull: Boolean = false, val error: String? = null,
     /** New apps being watched while no full capture runs. */
     val watching: Set<String> = emptySet(),
+    /** Browsers whose visits are being checked. */
+    val web: Boolean = false,
 )
 
 /** The live connection list shown on the Network tab. It outlives the service so results stay readable. */
 object Captures {
+    /** The capture that runs now, if any. */
+    @Volatile internal var owner: Any? = null
+    fun active() = owner != null
     internal val flow = MutableStateFlow(CaptureState())
     val state = flow.asStateFlow()
 }

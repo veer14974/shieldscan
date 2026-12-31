@@ -1,8 +1,8 @@
 # ShieldScan
 
 An Android antivirus that reads the code of every installed app, finds spyware and malware, shows which
-apps use root, checks your phone's security settings, and captures network traffic to catch connections
-to known-malicious addresses. Android 10 and newer. Nothing about your apps or traffic is uploaded.
+apps use root, checks your phone's security settings, warns about phishing links in notifications and in the
+browser, and captures network traffic to catch connections to known-malicious addresses. Android 10 and newer. Nothing about your apps or traffic is uploaded.
 
 ## Install
 
@@ -25,21 +25,31 @@ uninstall it from inside ShieldScan.
 | Packet capture | `capture/` is a local VPN that records to `.pcap`, names the app behind each connection, and blocks known threats. IPv4 and IPv6, with a per-app bypass list |
 | Check before installing | Open or share an `.apk` with ShieldScan, read what it can access in plain words, then choose **Install** or **Don't install** |
 | Watch new apps | `watch/` follows each newly installed app for 24 hours: records its traffic only, warns about dangerous addresses and newly gained access, then sends a summary |
+| Links in notifications | `links/LinkListener.kt` checks links in messages, SMS and mail notifications as they arrive, and warns about phishing |
+| Sites in the browser | `links/BrowserGuard.kt` works like a browser add-on: it reads the address bar and shows a warning with **Leave this site**. Your default browser stays as it is |
+| Blocks known phishing sites | Optional: the local VPN checks the names that browsers look up and blocks listed sites. Only browsers are affected |
+| Check one link | Paste a link or message on the Home tab, or share it to ShieldScan |
+| Works with other protection | `scan/Partners.kt` shows Play Protect, the maker's own security app (Samsung, Xiaomi and others) and other antivirus apps, and gives way to another VPN |
+| Protects itself | Optional device administrator: nothing can uninstall ShieldScan until you switch this off. It asks for no other power |
 | Real-time protection | A light foreground service re-scans apps the moment they are installed |
 | Catching up | New apps are also checked within ~15 minutes, and everything is rescanned daily |
 
 ## Security of the app itself
 
 - **Obfuscation.** Release builds run R8 in full mode: classes, methods and fields are renamed
-  (`DexAnalyzer`→`eu`, `Heuristics`→`f70`, …), unused code is removed, logs are stripped, and source
+  to meaningless short names, unused code is removed, logs are stripped, and source
   and line-number attributes are dropped. The published APK is hard to read or patch.
 - **Tamper detection.** `Integrity.kt` compares the certificate the app runs under against the one
   compiled in at build time. If the app is repackaged and re-signed by someone else, a red banner
   appears and online lookups and capture refuse to run.
 - **Transport.** HTTPS only (`usesCleartextTraffic=false`); the HTTP layer rejects any non-HTTPS URL and
   will not follow a redirect on a request that carries an API key, so a key can't leak to another host.
-- **Least exposure.** Only `MainActivity` is exported (launcher, and to receive an `.apk`).
-  `PendingIntent`s are immutable, except the one Android's installer must add its result to; that one
+- **Least exposure.** Two screens are exported: `MainActivity` (launcher, and to receive an `.apk`) and
+  `LinkActivity` (to receive shared text). The notification, accessibility and device administrator parts are
+  exported because Android needs it, and each is locked with a permission that only Android holds.
+- **Little to read.** The browser check gets events only from the browsers listed in `res/xml/browser_guard.xml`, and
+  reads only their address bar. Notification text is checked on the phone and not stored. Warnings keep the site name only.
+- **Intents.** `PendingIntent`s are immutable, except the one Android's installer must add its result to; that one
   can only reach a private receiver. The install-watcher receives only protected system broadcasts and is
   registered `NOT_EXPORTED`. API keys live in private storage and are excluded from backups.
 - **Hostile input.** The capture engine and `DexAnalyzer` treat all packet, TLS, DNS and bytecode data
@@ -70,6 +80,17 @@ fingerprint is sent, and only when you tap "Look up". Some lists are non-commerc
   split packages (`.apks`, `.xapk`) are not supported.
 - The 24-hour watch is off until you switch it on, and needs Android's VPN permission. If another VPN is in use,
   traffic is not recorded, but permissions are still followed. Each recording stops growing at 50 MB.
+- **The phishing check is a judgement, not a guarantee.** It uses a list of known sites plus signs such as a bank's name on
+  a site that is not the bank's. New or clever fakes can be missed, and an honest site can get a warning.
+- The browser check shows its warning when the address appears, so the page may already have started loading. It knows
+  Chrome, Samsung Internet, Firefox, Edge, Brave, Opera, Vivaldi, Kiwi and DuckDuckGo. Pages shown inside other apps are not checked.
+- A link is only seen in a notification if the notification shows it. Hidden or shortened texts cannot be checked.
+- On Android 13 and newer, an app installed from a file needs **App info > ⋮ > Allow restricted settings** before you can allow
+  notification access or the browser check.
+- Some banking apps refuse to run, or show a warning, while any app from outside the Play Store has Accessibility access or a VPN is on.
+  If that happens, switch off **Check sites in your browser** or **Block known phishing sites**.
+- Android does not tell apps whether the phone maker's own protection is on, so ShieldScan can only take you there.
+- Being a device administrator does not let any app see what a browser opens. The browser check uses Accessibility for that.
 - Android lets no app delete another silently; uninstall opens the system confirmation.
 - Captured HTTPS content stays encrypted — the app sees who is contacted and how much, not the contents.
 - During a capture no other VPN can run, and ShieldScan's own traffic is not shown. A few apps (some
@@ -83,7 +104,7 @@ fingerprint is sent, and only when you tap "Look up". Some lists are non-commerc
 Android SDK 36 and JDK 17+.
 
     ./gradlew :app:assembleRelease      # app/build/outputs/apk/release/
-    ./gradlew :app:testDebugUnitTest    # 45 unit tests; one of them, which downloads every free feed, only runs with -Plive
+    ./gradlew :app:testDebugUnitTest    # 54 unit tests; one of them, which downloads every free feed, only runs with -Plive
 
 A fresh clone builds an **unsigned** release (and the tamper check stays off, hash empty). To sign and
 turn on the tamper check, make your own keystore and point `keystore.properties` at it:

@@ -20,6 +20,9 @@ object Settings {
     fun watch(c: Context) = guard(c) && prefs(c).getBoolean("watch", false)
     fun watchSince(c: Context) = prefs(c).getLong("watchSince", Long.MAX_VALUE)
     fun setWatch(c: Context, on: Boolean, now: Long) = prefs(c).edit { putBoolean("watch", on); if (on) putLong("watchSince", now) }
+    /** Check the sites that browsers open. */
+    fun web(c: Context) = guard(c) && prefs(c).getBoolean("web", false)
+    fun setWeb(c: Context, on: Boolean) = prefs(c).edit { putBoolean("web", on) }
     /** Apps that bypass the capture VPN entirely, so they keep working normally. */
     fun excluded(c: Context): Set<String> = prefs(c).getStringSet("excluded", emptySet())!!
     fun setExcluded(c: Context, pkg: String, out: Boolean) = prefs(c).edit {

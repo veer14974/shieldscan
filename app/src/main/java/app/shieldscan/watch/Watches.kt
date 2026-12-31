@@ -12,6 +12,8 @@ import android.util.Log
 import android.view.accessibility.AccessibilityManager
 import app.shieldscan.Notifications
 import app.shieldscan.capture.CaptureService
+import app.shieldscan.links.Links
+import app.shieldscan.scan.Partners
 import app.shieldscan.scan.SensitiveAccess
 import app.shieldscan.threat.Settings
 import kotlinx.coroutines.CoroutineScope
@@ -45,6 +47,9 @@ object Watches {
 
     /** The apps whose traffic should go through the capture now, with their user ids. */
     fun toCapture(): Map<String, Int> = Settings.excluded(ctx).let { out -> active().filter { it.pkg !in out }.associate { it.pkg to it.uid } }
+
+    /** The browsers to protect, if the user wants that. */
+    fun webApps(): Set<String> = if (Settings.web(ctx)) Links.browsers().toSet() - Settings.excluded(ctx) else emptySet()
 
     fun recording(w: Watch) = File(File(ctx.filesDir, "captures").apply { mkdirs() }, "watch-${w.pkg}-${w.start / 1000}.pcap")
 
@@ -88,7 +93,7 @@ object Watches {
         save()
         alerts.forEach { (w, e) -> Notifications.watchAlert(ctx, w, e) }
         finished.forEach { Notifications.watchDone(ctx, it) }
-        CaptureService.syncWatch(ctx, toCapture().isNotEmpty())
+        CaptureService.syncWatch(ctx, toCapture().isNotEmpty() || webApps().isNotEmpty())
     }
 
     /** Ends one watch early. */
@@ -110,8 +115,9 @@ object Watches {
         if (System.currentTimeMillis() - savedAt > 15_000) save()
     }
 
-    /** True if Android lets ShieldScan capture now: allowed once by the user, and no other VPN in use. */
-    fun canCapture() = runCatching { VpnService.prepare(ctx) == null }.getOrDefault(false)
+    /** True if Android lets ShieldScan capture now: allowed once by the user, and no other VPN in use.
+     * The other VPN is looked for first, because asking Android with prepare() would already switch it off. */
+    fun canCapture() = runCatching { !Partners.otherVpn(ctx) && VpnService.prepare(ctx) == null }.getOrDefault(false)
 
     private inline fun change(f: (List<Watch>) -> List<Watch>) { while (true) { val a = flow.value; if (flow.compareAndSet(a, f(a))) return } }
 

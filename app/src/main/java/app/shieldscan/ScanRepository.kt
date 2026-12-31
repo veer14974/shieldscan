@@ -3,6 +3,7 @@ package app.shieldscan
 import android.content.Context
 import android.content.pm.PackageManager
 import android.util.Log
+import app.shieldscan.links.Links
 import app.shieldscan.scan.AppReport
 import app.shieldscan.scan.DeviceCheck
 import app.shieldscan.scan.DeviceRoot
@@ -65,6 +66,7 @@ object ScanRepository {
     private lateinit var ctx: Context
     private val file get() = File(ctx.filesDir, "scan.json")
 
+    private const val HALF_DAY = 12 * 3_600_000L
     fun init(context: Context) {
         ctx = context.applicationContext
         val resume = File(ctx.cacheDir, RESUME).takeIf { System.currentTimeMillis() - it.lastModified() < 15 * 60_000 }?.let { runCatching { File(ctx.cacheDir, it.readText()) }.getOrNull() }?.takeIf { it.isFile }
@@ -80,6 +82,12 @@ object ScanRepository {
 
     fun scanAllAsync() { if (!state.value.scanning) scope.launch { scanAll(true) } }
     fun updateDbAsync(force: Boolean = false) { scope.launch { awaitLoaded(); ThreatDb.update(ctx, if (force) 0 else 30 * 60_000L) } }
+    /** Phishing sites come and go fast, so the lists are fetched when missing or half a day old. Does nothing if no phishing protection is on. */
+    suspend fun freshLists() {
+        awaitLoaded()
+        if (Links.protecting() && ThreatDb.phishingAge() > HALF_DAY) ThreatDb.update(ctx, HALF_DAY)
+    }
+    fun freshListsAsync() { scope.launch { freshLists() } }
     private suspend fun awaitLoaded() { state.first { it.loaded } }
 
     /** Scans everything. [refreshDb] first brings the threat databases up to date. Returns newly flagged apps. */

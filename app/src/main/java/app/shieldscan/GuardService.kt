@@ -48,8 +48,13 @@ class GuardService : Service() {
         private const val CHECK = 5 * 60_000L
         fun set(c: Context, on: Boolean) { Settings.setGuard(c, on); if (on) start(c) else { c.stopService(Intent(c, GuardService::class.java)); Watches.syncAsync() } }
         fun start(c: Context) {
-            if (Settings.guard(c)) try { ContextCompat.startForegroundService(c, Intent(c, GuardService::class.java)) }
-            catch (e: IllegalStateException) { Log.w("Guard", "Not allowed to start now; the 15-minute check still runs", e) }
+            if (!Settings.guard(c)) return
+            val i = Intent(c, GuardService::class.java)
+            // A plain start has no deadline. A foreground start closes the app if it takes over ten seconds, so it is only the second choice.
+            try { c.startService(i) } catch (e: IllegalStateException) {
+                try { ContextCompat.startForegroundService(c, i) }
+                catch (e: IllegalStateException) { Log.w("Guard", "Not allowed to start now; the 15-minute check still runs", e) }
+            }
         }
     }
 }
