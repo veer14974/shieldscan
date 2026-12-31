@@ -67,6 +67,11 @@ class CaptureService : VpnService() {
             .apply { if (v6) addAddress(TUN_ADDRESS6, 126).addRoute("::", 0) }
             .addDisallowedApplication(packageName) // our own downloads and forwarding sockets go out directly
             .setBlocking(false).setMetered(false)
+            .apply {
+                // Apps the user left out keep their normal connection, so sensitive ones (calls, some
+                // messengers) are not disturbed. They will not appear in the capture list.
+                for (pkg in Settings.excluded(this@CaptureService)) runCatching { addDisallowedApplication(pkg) }
+            }
             .establish() ?: throw IOException("Android did not allow the capture VPN")
         tun = fd
         active = true

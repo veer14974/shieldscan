@@ -16,6 +16,12 @@ object Settings {
     fun setDeep(c: Context, on: Boolean) = prefs(c).edit { putBoolean("deep", on) }
     fun guard(c: Context) = prefs(c).getBoolean("guard", false)
     fun setGuard(c: Context, on: Boolean) = prefs(c).edit { putBoolean("guard", on) }
+    /** Apps that bypass the capture VPN entirely, so they keep working normally. */
+    fun excluded(c: Context): Set<String> = prefs(c).getStringSet("excluded", emptySet())!!
+    fun setExcluded(c: Context, pkg: String, out: Boolean) = prefs(c).edit {
+        putStringSet("excluded", excluded(c).let { if (out) it + pkg else it - pkg })
+    }
+
     fun trusted(c: Context): Set<String> = prefs(c).getStringSet("trusted", emptySet())!!
     fun setTrusted(c: Context, pkgAndCert: String, on: Boolean) = prefs(c).edit {
         putStringSet("trusted", trusted(c).let { if (on) it + pkgAndCert else it - pkgAndCert })

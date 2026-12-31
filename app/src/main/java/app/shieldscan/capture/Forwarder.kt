@@ -350,7 +350,7 @@ class Forwarder(private val host: Host, private val virtualDns: InetAddress) : R
 
     companion object {
         /** Packets never leave the phone at this size, so bigger means less work per byte. */
-        const val MTU = 10_000
+        const val MTU = 1500
         private const val BUFFER = 256 * 1024
         private const val TICK = 250L
     }

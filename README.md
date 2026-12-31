@@ -22,7 +22,7 @@ uninstall it from inside ShieldScan.
 | Root | Tells apps that *use* root from apps that only *check* for it; reads Magisk's grant list if you allow it |
 | Phone health | `scan/DeviceCheck.kt` checks screen lock, security-patch age, USB debugging and network proxy |
 | Threat databases | `threat/ThreatDb.kt` downloads and stores ~162,000 indicators, updated daily |
-| Packet capture | `capture/` is a local VPN that records to `.pcap`, names the app behind each connection, and blocks known threats. IPv4 and IPv6 |
+| Packet capture | `capture/` is a local VPN that records to `.pcap`, names the app behind each connection, and blocks known threats. IPv4 and IPv6, with a per-app bypass list |
 | Check a file | Scan a downloaded `.apk`, or share one to ShieldScan, **before** installing it |
 | Real-time protection | A light foreground service re-scans apps the moment they are installed |
 | Watching | New apps are also checked within ~15 minutes, and everything is rescanned daily |
@@ -63,7 +63,9 @@ fingerprint is sent, and only when you tap "Look up". Some lists are non-commerc
 
 - Android lets no app delete another silently; uninstall opens the system confirmation.
 - Captured HTTPS content stays encrypted — the app sees who is contacted and how much, not the contents.
-- During a capture no other VPN can run, and ShieldScan's own traffic is not shown.
+- During a capture no other VPN can run, and ShieldScan's own traffic is not shown. A few apps (some
+  calls and messengers) dislike any on-device VPN — use **Leave apps out of capture** on the Network tab
+  to let them bypass the tunnel and keep working (they then won't appear in the capture list).
 - Code that is packed or downloaded after install can't be read; packing itself is reported.
 - "No threats found" is not a guarantee. Keep Play Protect on as well.
 

@@ -424,6 +424,51 @@ private fun openAdmins(c: Context) {
 
 // ---------- Network ----------
 
+private data class PickApp(val pkg: String, val label: String)
+
+@Composable private fun ExcludePanel(c: Context) {
+    var show by remember { mutableStateOf(false) }
+    var excluded by remember { mutableStateOf(Settings.excluded(c)) }
+    Panel {
+        Title("Leave apps out of capture")
+        Quiet(if (excluded.isEmpty()) "Some apps (calls, a few messengers) can misbehave while captured. Pick any to skip the capture so they keep working normally. They won't appear in the list."
+            else "${plural(excluded.size, "app")} will skip the capture: " + excluded.mapNotNull { runCatching { c.packageManager.getApplicationInfo(it, 0).loadLabel(c.packageManager).toString() }.getOrNull() }.sorted().joinToString())
+        OutlinedButton({ show = true }, Modifier.fillMaxWidth()) { Text("Choose apps") }
+        Quiet("A change takes effect the next time you start the capture.")
+    }
+    if (show) ExcludeDialog(c, excluded, { excluded = it }) { show = false }
+}
+
+@Composable private fun ExcludeDialog(c: Context, excluded: Set<String>, onChange: (Set<String>) -> Unit, dismiss: () -> Unit) {
+    val apps by produceState<List<PickApp>?>(null) {
+        value = withContext(Dispatchers.IO) {
+            val pm = c.packageManager
+            pm.getInstalledPackages(0).asSequence()
+                .filter { it.packageName != c.packageName && pm.getLaunchIntentForPackage(it.packageName) != null }
+                .map { PickApp(it.packageName, it.applicationInfo?.loadLabel(pm)?.toString() ?: it.packageName) }
+                .sortedBy { it.label.lowercase() }.toList()
+        }
+    }
+    AlertDialog(onDismissRequest = dismiss, confirmButton = { TextButton(dismiss) { Text("Done") } },
+        title = { Text("Leave out of capture") },
+        text = {
+            val list = apps
+            if (list == null) Box(Modifier.fillMaxWidth().padding(24.dp), Alignment.Center) { CircularProgressIndicator() }
+            else LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                items(list, key = { it.pkg }) { a ->
+                    val on = a.pkg in excluded
+                    Row(Modifier.fillMaxWidth().toggleable(on, role = Role.Checkbox) {
+                        Settings.setExcluded(c, a.pkg, it); onChange(Settings.excluded(c))
+                    }.padding(vertical = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                        AppIcon(a.pkg, 36)
+                        Text(a.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Checkbox(on, null)
+                    }
+                }
+            }
+        })
+}
+
 @Composable private fun NetworkScreen() {
     val s by Captures.state.collectAsStateWithLifecycle()
     val c = LocalContext.current
@@ -451,6 +496,7 @@ private fun openAdmins(c: Context) {
             s.file?.takeIf { !s.running }?.let { HeroOutline("Share recording (.pcap)") { share(c, it) } }
         } }
         item { Panel { Toggle("Block known threats", "Cuts connections to addresses in the threat databases.", block) { block = it; Settings.setBlock(c, it) } } }
+        item { ExcludePanel(c) }
         if (s.connections.isNotEmpty()) {
             item { FilterChip(flaggedOnly, { flaggedOnly = !flaggedOnly }, { Text("Only flagged ${s.connections.count { it.flags.isNotEmpty() }}") }, Modifier.padding(horizontal = 16.dp)) }
             items(s.connections.filter { !flaggedOnly || it.flags.isNotEmpty() }, key = { it.id }) { ConnectionRow(it, c) }
