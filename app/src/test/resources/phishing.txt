@@ -1,0 +1,60 @@
+#
+# Title: Phishing Army | Community phishing domain blocklist
+# Aggregated from independent phishing intelligence sources.
+# Sources: PhishTank, OpenPhish, CERT.PL, Phishunt, urlscan.io, PhishStats,
+# StalkPhish, URLAbuse (NetSSR) and AntiPhish.org.
+# URLAbuse data published from 1 January 2027: CC BY-NC 4.0.
+# Commercial use of those entries requires NetSSR membership.
+#
+# Expires: 4 hours
+# Generated: 2026-12-31T05:00:26Z
+# Entries: 147000
+# Format: domains; version=1
+# Harmless filtering test: amiprotected.it, www.amiprotected.it
+# These test domains are intentionally included; they are not phishing reports.
+#
+# Policy: balanced protection with a focus on low false positives.
+# Shared hosting and dynamic DNS platforms are not blocked wholesale.
+#
+# Homepage: https://phishing.army/
+# Report false positives: drego85@draghetti.it
+#
+# Free for personal and individual use.
+# Anyone may support the project with a donation, tip or recurring contribution.
+# Individual support is always welcome. Organizations and commercial users
+# that benefit from the feeds are especially encouraged to contribute.
+# Support is voluntary and funds development, feed generation, hosting and distribution.
+# Commercial users are responsible for upstream source terms and for
+# obtaining any permissions required for their own use case.
+# Support: https://www.buymeacoffee.com/andreadraghetti
+# Usage and licensing: https://phishing.army/license/
+#
+# Data sources, acknowledgements and usage information:
+# https://github.com/drego85/PhishingArmyCore/blob/master/SOURCES.md
+# ======================================================================
+
+0-ilxrc-w285.p9bckp.sbs
+0-lix-a8sbqnxt.d1cdej.top
+0-lxk284pre.c3kqmp.cfd
+0002985647.weebly.com
+00045040492.surf
+0011x-yu8n.p9bckp.sbs
+0012565165165.aimeshive.com
+0016846261.com
+001k.pro
+001lx-62m8.j5zets.cfd
+001x-hg2mx-rc.loi2051.cfd
+001xza8.zamovienie0nline.click
+00216165.id-000165489149.com
+003265981894265.com
+003280451008150.com
+0047cd6732994817bd3fe4e681358802.s3.eu-north-1.amazonaws.com
+00581.eu.cc
+008963466.weebly.com
+009-8777.weebly.com
+009090334mn.vercel.app
+00bfd200-dpnb2uqcmx3g.edgeone.dev
+00c6ce7d.vcstrucks.be
+00loo0j.weebly.com
+00nvk529ieyf-pages-dev.translate.goog
+01-ixyanwpre.ax7tjc.cfd

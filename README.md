@@ -1,1 +1,99 @@
-# shieldscan
+# ShieldScan
+
+An Android antivirus that reads the code of every installed app, finds spyware and malware, shows which
+apps use root, checks your phone's security settings, and captures network traffic to catch connections
+to known-malicious addresses. Android 10 and newer. Nothing about your apps or traffic is uploaded.
+
+## Install
+
+Copy `ShieldScan.apk` to the phone, open it, allow installs from that source, then tap **Scan now**.
+Play Protect may warn about an unknown developer because the app is not from the Play Store.
+
+`ShieldScan-test-threat.apk` is a harmless app that deliberately looks dangerous. Install it, scan, and
+check that it is flagged; open it during a capture and check that `amiprotected.it` is blocked; then
+uninstall it from inside ShieldScan.
+
+## What it does
+
+| Area | How |
+|---|---|
+| Reads app code | `scan/DexAnalyzer.kt` parses Dalvik bytecode and names the exact method behind each risky call |
+| Scores behaviour | `scan/Heuristics.kt` weighs permissions, code, origin and database matches (25+ "Worth a look", 60+ "Suspicious", a database hit is "Known threat") |
+| Root | Tells apps that *use* root from apps that only *check* for it; reads Magisk's grant list if you allow it |
+| Phone health | `scan/DeviceCheck.kt` checks screen lock, security-patch age, USB debugging and network proxy |
+| Threat databases | `threat/ThreatDb.kt` downloads and stores ~162,000 indicators, updated daily |
+| Packet capture | `capture/` is a local VPN that records to `.pcap`, names the app behind each connection, and blocks known threats. IPv4 and IPv6 |
+| Check a file | Scan a downloaded `.apk`, or share one to ShieldScan, **before** installing it |
+| Real-time protection | A light foreground service re-scans apps the moment they are installed |
+| Watching | New apps are also checked within ~15 minutes, and everything is rescanned daily |
+
+## Security of the app itself
+
+- **Obfuscation.** Release builds run R8 in full mode: classes, methods and fields are renamed
+  (`DexAnalyzer`→`eu`, `Heuristics`→`f70`, …), unused code is removed, logs are stripped, and source
+  and line-number attributes are dropped. The published APK is hard to read or patch.
+- **Tamper detection.** `Integrity.kt` compares the certificate the app runs under against the one
+  compiled in at build time. If the app is repackaged and re-signed by someone else, a red banner
+  appears and online lookups and capture refuse to run.
+- **Transport.** HTTPS only (`usesCleartextTraffic=false`); the HTTP layer rejects any non-HTTPS URL and
+  will not follow a redirect on a request that carries an API key, so a key can't leak to another host.
+- **Least exposure.** Only `MainActivity` is exported (launcher, and to receive a shared `.apk`). All
+  `PendingIntent`s are immutable. The install-watcher receives only protected system broadcasts and is
+  registered `NOT_EXPORTED`. API keys live in private storage and are excluded from backups.
+- **Hostile input.** The capture engine and `DexAnalyzer` treat all packet, TLS, DNS and bytecode data
+  as hostile: bounds are checked and parsing is fuzzed in the tests.
+
+**What "encrypt the code so it can't be copied or modified" can and cannot mean.** No app can be made
+un-copyable or un-modifiable: anything a phone runs can be extracted, and anyone can re-sign a changed
+copy under *their own* key. "Packers" that claim otherwise are defeatable and make Play Protect distrust
+the app. ShieldScan does the two things that actually hold up — strong obfuscation, and a signature check
+that makes a modified copy announce itself and disable its sensitive features. The real guarantee of who
+built an APK is its signing certificate, which the installer and Play Protect verify.
+
+## Databases
+
+No key needed: Echap stalkerware, MVT/Amnesty mercenary spyware, URLhaus (via malware-filter), Feodo
+Tracker, Spamhaus DROP, Phishing Army.
+
+Free key (entered on the Databases tab, stored only on the phone): MalwareBazaar + ThreatFox (one key
+from <https://auth.abuse.ch>), VirusTotal (<https://www.virustotal.com>). Only a file's SHA-256
+fingerprint is sent, and only when you tap "Look up". Some lists are non-commercial use only.
+
+## Limits
+
+- Android lets no app delete another silently; uninstall opens the system confirmation.
+- Captured HTTPS content stays encrypted — the app sees who is contacted and how much, not the contents.
+- During a capture no other VPN can run, and ShieldScan's own traffic is not shown.
+- Code that is packed or downloaded after install can't be read; packing itself is reported.
+- "No threats found" is not a guarantee. Keep Play Protect on as well.
+
+## Build
+
+Android SDK 36 and JDK 17+.
+
+    ./gradlew :app:assembleRelease      # app/build/outputs/apk/release/
+    ./gradlew :app:testDebugUnitTest    # 35 unit tests; add -Plive to also download every free feed
+
+A fresh clone builds an **unsigned** release (and the tamper check stays off, hash empty). To sign and
+turn on the tamper check, make your own keystore and point `keystore.properties` at it:
+
+    keytool -genkeypair -keystore release.keystore -alias shieldscan \
+            -keyalg RSA -keysize 3072 -validity 10950 -dname "CN=Your Name"
+    cp keystore.properties.example keystore.properties   # then edit the passwords
+
+The certificate's hash is read from that keystore and compiled in, so the tamper check tracks **your**
+key automatically. `keystore.properties` and all `*.keystore` / `*.jks` files are git-ignored — never
+commit them: a public signing key would let anyone sign a modified build that passes the tamper check.
+Keep `app/build/outputs/mapping/release/mapping.txt` for each release to de-obfuscate crash reports.
+
+## Publishing a release on GitHub
+
+1. Build the signed APK with your own keystore (above).
+2. Create a GitHub Release and upload `app/build/outputs/apk/release/app-release.apk` as an asset.
+3. Keep your keystore and `keystore.properties` off GitHub. Store the keystore somewhere safe — you need
+   the *same* key to ship updates that install over an earlier release.
+
+## License
+
+MIT (see `LICENSE`). Note that several bundled threat feeds are free for non-commercial use only; review
+each source's terms before distributing the app commercially.

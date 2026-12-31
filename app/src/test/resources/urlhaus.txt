@@ -1,0 +1,60 @@
+# Title: Malicious Hosts Blocklist
+# Updated: 2026-12-31T00:27:03Z
+# Expires: 12 hours (update frequency)
+# Homepage: https://gitlab.com/malware-filter/urlhaus-filter
+# License: https://gitlab.com/malware-filter/urlhaus-filter#license
+# Source: https://urlhaus.abuse.ch/api/
+0.0.0.0 0.guoguo.one
+0.0.0.0 0089.mywbe3.com
+0.0.0.0 035bc-ff4b-4cab-bca6-2b633b15def0.gorsefield.cc
+0.0.0.0 07tjx8ho6pnr7.s3.ap-south-1.amazonaws.com
+0.0.0.0 0807.st
+0.0.0.0 0gceg2w8jb4hkgq.s3.ap-south-1.amazonaws.com
+0.0.0.0 0utpusetup.tos-cn-shanghai.volces.com
+0.0.0.0 0water.tattoo
+0.0.0.0 106b.com
+0.0.0.0 10xmac.com
+0.0.0.0 11111111111111111111111111111111.solosquad.cfd
+0.0.0.0 1117kkllj.oss-cn-hongkong.aliyuncs.com
+0.0.0.0 114514shit.top
+0.0.0.0 123.ywxww.net
+0.0.0.0 132.red-81-42-249.staticip.rima-tde.net
+0.0.0.0 150.co.il
+0.0.0.0 156.233.235.86.nip.io
+0.0.0.0 1628394.xyz
+0.0.0.0 167-148-195-171.sslip.io
+0.0.0.0 1688360.cc
+0.0.0.0 1717.1000uc.com
+0.0.0.0 1810000000.xyz
+0.0.0.0 18tllktok.xyz
+0.0.0.0 195.178.110.200.sslip.io
+0.0.0.0 198-macros.com
+0.0.0.0 1d1fb0bb21b94fc0b017a4dada231e17.signseal.store
+0.0.0.0 1gjihyi48s3g8.s3.ap-south-1.amazonaws.com
+0.0.0.0 1k454r76mqi5x3.s3.ap-south-1.amazonaws.com
+0.0.0.0 1minecraft.net
+0.0.0.0 1nwia2vdwcc8t.s3.ap-south-1.amazonaws.com
+0.0.0.0 1pcsa.nu
+0.0.0.0 1rvrental.com
+0.0.0.0 1trues.com
+0.0.0.0 1ulelio5ljbc95.s3.ap-south-1.amazonaws.com
+0.0.0.0 1wvfp73huh.ufs.sh
+0.0.0.0 2.26.150.99.sslip.io
+0.0.0.0 2.57.122.176.nip.io
+0.0.0.0 217sosaiem.pages.dev
+0.0.0.0 221.37.167.72.host.secureserver.net
+0.0.0.0 222.164.194.35.bc.googleusercontent.com
+0.0.0.0 22lp1.784bcct.life
+0.0.0.0 22qq-client.com
+0.0.0.0 22qqclient.com
+0.0.0.0 264108.xyz
+0.0.0.0 26usdm.oss-cn-beijing.aliyuncs.com
+0.0.0.0 27ypa6k7ddg0.s3.ap-south-1.amazonaws.com
+0.0.0.0 28ac1a-47fe-97aa9fa-081953438-583a20e8.brackendell.cc
+0.0.0.0 297-47d1-852d-0f1a190c45.garbagestress.cc
+0.0.0.0 2cfc0222.salamanderprocessing.pages.dev
+0.0.0.0 2duo.com.br
+0.0.0.0 2glossy.com
+0.0.0.0 2goelectricity.cloud
+0.0.0.0 2homebrews.com
+0.0.0.0 2m3q3xmx33l3s.s3.ap-south-1.amazonaws.com
