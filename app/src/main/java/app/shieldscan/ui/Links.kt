@@ -97,9 +97,8 @@ import app.shieldscan.watch.Watches
             TextButton({ start(c, Intent(ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", c.packageName, null))) }) { Text("App info") }
         }
     }
-    Toggle(if (BuildConfig.FULL) "Block known phishing sites" else "Check sites in your browser",
-        if (BuildConfig.FULL) "Stops browsers from opening sites on the phishing lists, even before the page loads. Uses Android's VPN feature on this phone only."
-        else "Blocks known phishing sites in all your browsers, and warns you about lookalikes. Uses Android's VPN feature on this phone only.", web) {
+    Toggle(if (BuildConfig.FULL) "Block known phishing sites" else "Check every link you open",
+"Checks links when you tap them in WhatsApp, SMS, mail, Instagram, Facebook, Telegram and most other apps. Known phishing sites are blocked, and you are warned about lookalikes. Your messages are not read. While a new app is being watched, pages that open inside Instagram and similar apps are not checked. Uses Android's VPN feature on this phone only.", web) {
         web = it; Settings.setWeb(c, it)
         if (it) { needGuard(); ScanRepository.freshListsAsync() }
         val ask = if (it && !Partners.otherVpn(c)) VpnService.prepare(c) else null
@@ -112,7 +111,7 @@ import app.shieldscan.watch.Watches
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { check() }))
     OutlinedButton(::check, Modifier.fillMaxWidth(), enabled = text.isNotBlank()) { Text("Check link") }
 
-    Quiet("In other apps: select a link or message, then choose \"Check link with ShieldScan\" in the menu, or share it to ShieldScan.")
+    Quiet("Before opening a link: select a link or message, then choose \"Check link with ShieldScan\" in the menu, or share it to ShieldScan.")
 
     if (warnings.isNotEmpty()) {
         Text("Recent warnings", style = MaterialTheme.typography.titleSmall)

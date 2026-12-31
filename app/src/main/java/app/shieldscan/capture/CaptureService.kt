@@ -66,7 +66,11 @@ class CaptureService : VpnService() {
     private fun plan(): Plan {
         val watched = Watches.toCapture()
         val cm = getSystemService(ConnectivityManager::class.java)
-        return Plan(watched, Watches.webApps(), watched.isEmpty() && cm.getLinkProperties(cm.activeNetwork)?.privateDnsServerName == null)
+        val namesOnly = watched.isEmpty() && cm.getLinkProperties(cm.activeNetwork)?.privateDnsServerName == null
+        val browsers = Watches.webApps()
+        // Chat apps join only while nothing but name lookups passes, so that their messages and calls are never touched.
+        val chats = if (namesOnly && Settings.web(this)) Links.inAppBrowsers() - Settings.excluded(this) else emptySet()
+        return Plan(watched, browsers + chats, namesOnly)
     }
 
     private fun foreground(full: Boolean, plan: Plan) {

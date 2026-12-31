@@ -47,7 +47,7 @@ object Notifications {
 
     /** Shown while only new apps and browsers are checked. It has no Stop button: the switches are on the Home screen. */
     fun watching(c: Context, names: List<String>, web: Boolean): Notification = when {
-        names.isEmpty() -> base(c, CAPTURE, "Blocking known phishing sites", "Sites are checked as your browser opens them. Other apps are not affected.")
+        names.isEmpty() -> base(c, CAPTURE, "Blocking known phishing sites", "Every link you open is checked. Your messages and calls are not affected.")
         else -> base(c, CAPTURE, "Watching ${names.joinToString()}", "Its network traffic is recorded for 24 hours after installation." + if (web) " Known phishing sites are blocked in your browser too." else " Other apps are not affected.")
     }
         .setOngoing(true).setContentIntent(open(c)).build()

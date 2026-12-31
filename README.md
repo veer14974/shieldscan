@@ -25,7 +25,7 @@ uninstall it from inside ShieldScan.
 | Packet capture | `capture/` is a local VPN that records to `.pcap`, names the app behind each connection, and blocks known threats. IPv4 and IPv6, with a per-app bypass list |
 | Check before installing | Open or share an `.apk` with ShieldScan, read what it can access in plain words, then choose **Install** or **Don't install** |
 | Watch every new app | `watch/` follows each newly installed app for 24 hours, one by one: records only that app's traffic and no other app's, warns about dangerous addresses and newly gained access, then sends a summary |
-| Sites in the browser | A local VPN checks the names that browsers look up: known phishing sites are blocked, and lookalikes get a warning. Only browsers are affected, and your default browser stays as it is |
+| Every link you open | A local VPN checks the site names that browsers, and apps that open links themselves (Instagram, Facebook, Telegram and others, listed in `links/Links.kt`), look up. Known phishing sites are blocked, and lookalikes get a warning. Messages are not read, and your default browser stays as it is |
 | Check one link | Paste a link or message on the Home tab, share it to ShieldScan, or select text in any app and choose **Check link with ShieldScan** |
 | Links in notifications, address bar | Only in the *full* build, see below |
 | Works with other protection | `scan/Partners.kt` shows Play Protect, the maker's own security app (Samsung, Xiaomi and others) and other antivirus apps, and gives way to another VPN |
@@ -81,14 +81,16 @@ fingerprint is sent, and only when you tap "Look up". Some lists are non-commerc
   traffic is not recorded, but permissions are still followed. Each recording stops growing at 50 MB.
 - **The phishing check is a judgement, not a guarantee.** It uses a list of known sites plus signs such as a bank's name on
   a site that is not the bank's. New or clever fakes can be missed, and an honest site can get a warning.
-- A lookalike is reported while its page loads; it is not blocked. Pages shown inside other apps are not checked.
+- A lookalike is reported while its page loads; it is not blocked.
+- A link is checked when it is opened, not when the message arrives. While a new app is being watched, only browsers are covered; the in-app
+  pages of Instagram, Facebook and the like are left out, so that calls and messages in those apps are never disturbed.
 - The full build's address bar check knows
   Chrome, Samsung Internet, Firefox, Edge, Brave, Opera, Vivaldi, Kiwi and DuckDuckGo.
 - A link is only seen in a notification if the notification shows it. Hidden or shortened texts cannot be checked.
 - Full build: on Android 13 and newer, an app installed from a file needs **App info > ⋮ > Allow restricted settings** before you can allow
   notification access or the browser check.
 - Some banking apps refuse to run, or show a warning, while any app from outside the Play Store has Accessibility access or a VPN is on.
-  If that happens, switch off **Check sites in your browser**.
+  If that happens, switch off **Check every link you open**.
 - Android does not tell apps whether the phone maker's own protection is on, so ShieldScan can only take you there.
 - Being a device administrator does not let any app see what a browser opens. The full build uses Accessibility for that.
 - Android lets no app delete another silently; uninstall opens the system confirmation.
@@ -112,7 +114,7 @@ installed from a file and declares notification access or an accessibility servi
 Android SDK 36 and JDK 17+.
 
     ./gradlew :app:assembleRelease      # app/build/outputs/apk/standard/release/ and .../full/release/
-    ./gradlew :app:testStandardDebugUnitTest    # 54 unit tests; one of them, which downloads every free feed, only runs with -Plive
+    ./gradlew :app:testStandardDebugUnitTest    # 55 unit tests; one of them, which downloads every free feed, only runs with -Plive
 
 A fresh clone builds an **unsigned** release (and the tamper check stays off, hash empty). To sign and
 turn on the tamper check, make your own keystore and point `keystore.properties` at it:

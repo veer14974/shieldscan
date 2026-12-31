@@ -42,7 +42,7 @@ object Links {
 
     /** Records a warning. Returns false if the same one was already given in the last hour. */
     @Synchronized private fun add(r: LinkReport, source: String): Boolean {
-        val now = System.currentTimeMillis(); val key = "$source/${r.url}"
+        val now = System.currentTimeMillis(); val key = "$source/${if (source == OPENED) r.host else r.url}"
         if (now - (told[key] ?: 0) in 0 until 3_600_000) return false
         told[key] = now
         flow.value = (listOf(LinkWarning(now, r.host, source, r.risk == Risk.DANGEROUS, r.reasons.firstOrNull().orEmpty())) + flow.value).take(30)
@@ -59,21 +59,28 @@ object Links {
         }
     }
 
-    /** Called when a browser looks up [host]. Listed sites are reported by the capture itself. */
+    /** Called when a browser, or an app that opens links itself, looks up [host]. Listed sites are reported by the capture. */
     fun visited(host: String) {
-        if (BrowserGuard.on(ctx) && BrowserGuard.supported.containsAll(browsers())) return // that one warns on the page itself
         val r = LinkCheck.check("https://$host/", "") { null }
-        if (r.risk != Risk.NONE && add(r, BROWSER)) Notifications.site(ctx, r)
+        if (r.risk != Risk.NONE && add(r, OPENED)) Notifications.site(ctx, r)
     }
-    fun blocked(host: String, why: String) { add(LinkReport(host, host, Risk.DANGEROUS, listOf(why)), BROWSER) }
+    fun blocked(host: String, why: String) { add(LinkReport(host, host, Risk.DANGEROUS, listOf(why)), OPENED) }
     /** Warned about by [BrowserGuard], on a screen of its own. */
-    fun onPage(r: LinkReport) { add(r, BROWSER) }
-    const val BROWSER = "Browser"
+    fun onPage(r: LinkReport) { add(r, OPENED) }
+    const val OPENED = "Opened link"
 
     // ---------- Browsers ----------
 
     /** Apps that open any web address, without ShieldScan itself. The address used does not exist, so apps for single sites are left out. */
     fun browsers(): List<String> = ctx.packageManager.queryIntentActivities(web(), PackageManager.MATCH_ALL)
         .map { it.activityInfo.packageName }.distinct().filter { it != ctx.packageName }
+    /**
+     * Installed apps that open links on a page of their own, which no browser gets to see. WhatsApp, Signal and SMS
+     * apps are not here, because they hand links to the browser and so can be left completely alone.
+     */
+    fun inAppBrowsers(): Set<String> = IN_APP.filterTo(HashSet()) { p -> runCatching { ctx.packageManager.getApplicationInfo(p, 0).enabled }.getOrDefault(false) }
+    private val IN_APP = listOf("com.instagram.android", "com.instagram.lite", "com.instagram.barcelona", "com.facebook.katana", "com.facebook.lite", "com.facebook.orca", "com.facebook.mlite",
+        "org.telegram.messenger", "org.telegram.messenger.web", "org.thunderdog.challegram", "com.snapchat.android", "com.zhiliaoapp.musically", "com.ss.android.ugc.trill",
+        "com.linkedin.android", "com.twitter.android", "com.reddit.frontpage", "com.pinterest", "com.tencent.mm", "jp.naver.line.android", "com.viber.voip", "in.mohalla.sharechat", "com.quora.android")
     private fun web() = Intent(Intent.ACTION_VIEW, Uri.parse("https://shieldscan.invalid/")).addCategory(Intent.CATEGORY_BROWSABLE)
 }
