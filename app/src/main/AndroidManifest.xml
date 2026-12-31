@@ -63,21 +63,13 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
-        </activity>
-
-        <!-- Reads the address bar of browsers, once the user allows it under Accessibility. -->
-        <service
-            android:name=".links.BrowserGuard"
-            android:exported="true"
-            android:label="@string/guard_name"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
+            <!-- An entry in the menu that appears when text is selected in any app. -->
+            <intent-filter android:label="@string/check_link">
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
             </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/browser_guard" />
-        </service>
+        </activity>
 
         <receiver
             android:name=".AdminReceiver"
@@ -91,17 +83,6 @@
                 android:name="android.app.device_admin"
                 android:resource="@xml/admin" />
         </receiver>
-
-        <!-- Only Android can bind to it, and only after the user allows notification access. -->
-        <service
-            android:name=".links.LinkListener"
-            android:exported="true"
-            android:label="@string/link_listener"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
 
         <receiver
             android:name=".InstallReceiver"

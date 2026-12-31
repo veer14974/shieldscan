@@ -11,6 +11,7 @@ import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
+import app.shieldscan.BuildConfig
 import app.shieldscan.LinkActivity
 import app.shieldscan.ScanRepository
 import kotlin.concurrent.thread
@@ -93,7 +94,7 @@ class BrowserGuard : AccessibilityService() {
         @Volatile private var service: BrowserGuard? = null
         /** Sites the user chose to stay on, until the service restarts. */
         private val stay: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
-        fun stayOn(host: String) { stay += host }
+        fun stayOn(host: String) { if (BuildConfig.FULL) stay += host }
         fun leave(host: String) { service?.leavePage(host) }
 
         /** An address as shown in the bar, or null if it is a search or empty. */
@@ -101,7 +102,7 @@ class BrowserGuard : AccessibilityService() {
             .takeIf { it.isNotEmpty() && it.none(Char::isWhitespace) && ('.' in it || ':' in it) && ("://" !in it || it.startsWith("http", true)) }
 
         fun component(c: Context) = ComponentName(c, BrowserGuard::class.java)
-        fun on(c: Context) = c.getSystemService(AccessibilityManager::class.java).getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+        fun on(c: Context) = BuildConfig.FULL && c.getSystemService(AccessibilityManager::class.java).getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
             .any { it.resolveInfo?.serviceInfo?.run { packageName == c.packageName && name == BrowserGuard::class.java.name } == true }
     }
 }

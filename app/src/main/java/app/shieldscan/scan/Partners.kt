@@ -38,7 +38,7 @@ object Partners {
         BUILT_IN.filter { (p, _) -> app(p)?.let { it.flags and ApplicationInfo.FLAG_SYSTEM != 0 } == true }.forEach { (p, name) ->
             add(Partner(name, "Built into this phone. Tap to check that it is on.", null, pm.getLaunchIntentForPackage(p) ?: security)) }
         OTHER.filter { app(it.key) != null }.forEach { (p, name) -> add(Partner(name, "Also installed. The two can run side by side.", true, pm.getLaunchIntentForPackage(p))) }
-        if (otherVpn(c)) add(Partner("Another VPN", "In use. ShieldScan leaves it alone, so blocking phishing sites and recording apps are paused until it is off. Checks of the address bar still work.", true, Intent(Settings.ACTION_VPN_SETTINGS)))
+        if (otherVpn(c)) add(Partner("Another VPN", "In use. ShieldScan leaves it alone, so blocking phishing sites and recording apps are paused until it is off.", true, Intent(Settings.ACTION_VPN_SETTINGS)))
     }
 
     private fun playProtect(c: Context): Boolean? = runCatching {

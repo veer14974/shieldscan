@@ -38,8 +38,8 @@ android {
         applicationId = "app.shieldscan"
         minSdk = 29 // getConnectionOwnerUid(), which ties a connection to an app, is Android 10+
         targetSdk = 36
-        versionCode = 5
-        versionName = "3.1"
+        versionCode = 6
+        versionName = "3.2"
     }
     signingConfigs {
         if (keystoreFile?.exists() == true) create("release") {
@@ -61,6 +61,13 @@ android {
         debug {
             buildConfigField("String", "SIGNING_SHA256", "\"\"")
         }
+    }
+    // "standard" installs from a file. "full" adds the notification and address bar checks, whose permissions
+    // Play Protect only accepts from an app store.
+    flavorDimensions += "access"
+    productFlavors {
+        create("standard") { dimension = "access"; isDefault = true; buildConfigField("boolean", "FULL", "false") }
+        create("full") { dimension = "access"; versionNameSuffix = "-full"; buildConfigField("boolean", "FULL", "true") }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

@@ -310,6 +310,12 @@ private fun summary(w: Watch) = "${plural(w.hosts.size, "address", "addresses")}
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { partners = Partners.find(c); admin = AdminReceiver.on(c); onPauseOrDispose { } }
     // Without this consent the watch still follows permissions, only not traffic, so it is switched on either way.
     val vpn = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { Watches.syncAsync() }
+    fun setWatch(on: Boolean) {
+        watch = on
+        if (on) { if (!guard) { guard = true; GuardService.set(c, true) }; notify() }
+        Watches.set(on)
+        if (on && !Partners.otherVpn(c)) VpnService.prepare(c)?.let(vpn::launch) // asking would switch another VPN off
+    }
     val genuine = remember { Integrity.verified(c) }
     Page(mood) {
         if (!genuine) item { Surface(Modifier.fillMaxWidth().padding(16.dp), RoundedCornerShape(20.dp), MaterialTheme.colorScheme.errorContainer) {
@@ -350,15 +356,18 @@ private fun summary(w: Watch) = "${plural(w.hosts.size, "address", "addresses")}
                 if (w.alerts > 0) Badge("Check", Verdict.SUSPICIOUS.color())
             } }
         } }
+        if (!watch && !Settings.watchChosen(c)) item { Panel {
+            Title("New apps are not watched yet")
+            Quiet("ShieldScan can monitor every app you install for its first 24 hours. Only that one app is monitored, never the others.")
+            OutlinedButton({ setWatch(true) }, Modifier.fillMaxWidth()) { Text("Watch every new app") }
+        } }
         item { Panel {
             Title("Protection")
-            Toggle("Real-time protection", "Checks apps the moment they are installed. Keeps a silent notification.", guard) { guard = it; if (it) notify(); GuardService.set(c, it); watch = Settings.watch(c) }
-            Toggle("Watch new apps for 24 hours", "Records the traffic of each new app and warns you about suspicious activity. Other apps are not affected. Uses Android's VPN feature, so no other VPN can run meanwhile.", watch) {
-                watch = it
-                if (it) { if (!guard) { guard = true; GuardService.set(c, true) }; notify() }
-                Watches.set(it)
-                if (it) VpnService.prepare(c)?.let(vpn::launch)
+            Toggle("Real-time protection", "Checks apps the moment they are installed. Keeps a silent notification.", guard) {
+                guard = it; if (it) notify(); GuardService.set(c, it); watch = Settings.watch(c)
+                if (it && !Settings.watchChosen(c)) setWatch(true) // both belong together, unless the user decided otherwise
             }
+            Toggle("Watch every new app for 24 hours", "Each app you install is monitored on its own: only its traffic is recorded, and you are warned about suspicious activity. All other apps are left out. Uses Android's VPN feature, so no other VPN can run meanwhile.", watch, ::setWatch)
             Toggle("Protect ShieldScan from removal", "Makes it a device administrator, so nothing can uninstall it until you switch this off. It gets no other control over your phone.", admin) {
                 if (it) start(c, AdminReceiver.ask(c)) else { AdminReceiver.off(c); admin = false }
             }

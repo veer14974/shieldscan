@@ -23,7 +23,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Shows the check of a shared or pasted link, or warns about the page that is open in the browser. */
+/** Shows the check of a shared, selected or pasted link, or warns about the page that is open in the browser. */
 class LinkActivity : ComponentActivity() {
     private var job: Job? = null
 
@@ -35,8 +35,8 @@ class LinkActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); handle(intent) }
 
     private fun handle(i: Intent) {
-        val text = i.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
-        val page = i.action == PAGE
+        val text = (if (i.action == Intent.ACTION_PROCESS_TEXT) i.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString() else i.getStringExtra(Intent.EXTRA_TEXT)).orEmpty()
+        val page = BuildConfig.FULL && i.action == PAGE
         val url = if (page) text else LinkCheck.find(text).firstOrNull()
         job?.cancel()
         if (url.isNullOrEmpty()) { Toast.makeText(this, "There is no web link in this text", Toast.LENGTH_LONG).show(); finish(); return }

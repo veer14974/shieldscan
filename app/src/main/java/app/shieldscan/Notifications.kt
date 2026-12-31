@@ -82,10 +82,12 @@ object Notifications {
     /** Tapping it shows the check, never the link itself. */
     fun link(c: Context, r: LinkReport, app: String) = post(c, ("link" + r.url).hashCode(), base(c, ALERTS,
         if (r.risk == Risk.DANGEROUS) "Phishing link in $app" else "Suspicious link in $app", "Do not open ${r.url.substringAfter("://").take(60)}. ${r.reasons.take(2).joinToString(" ")}")
-        .setContentIntent(PendingIntent.getActivity(c, r.url.hashCode(), LinkActivity.show(c, r.url), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)).setAutoCancel(true).build())
+        .setContentIntent(link(c, r)).setAutoCancel(true).build())
+
+    private fun link(c: Context, r: LinkReport) = PendingIntent.getActivity(c, r.url.hashCode(), LinkActivity.show(c, r.url), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
     fun site(c: Context, r: LinkReport) = post(c, ("site" + r.host).hashCode(), base(c, ALERTS, "Careful: this site looks like phishing",
-        "${r.host}. ${r.reasons.take(2).joinToString(" ")} Do not enter passwords, codes or card numbers.").setContentIntent(open(c)).setAutoCancel(true).build())
+        "${r.host}. ${r.reasons.take(2).joinToString(" ")} Do not enter passwords, codes or card numbers. Tap to see why.").setContentIntent(link(c, r)).setAutoCancel(true).build())
 
     fun siteBlocked(c: Context, t: ThreatMatch, blocked: Boolean) = post(c, ("site" + t.value).hashCode(), base(c, ALERTS,
         if (blocked) "Dangerous site blocked" else "Dangerous site: leave this page", "${t.value}. ${t.label} (${t.source}).").setContentIntent(open(c)).setAutoCancel(true).build())

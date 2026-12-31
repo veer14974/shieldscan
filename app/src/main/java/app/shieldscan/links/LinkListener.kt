@@ -10,6 +10,7 @@ import android.service.notification.StatusBarNotification
 import android.text.Spanned
 import android.text.style.URLSpan
 import android.util.Log
+import app.shieldscan.BuildConfig
 import app.shieldscan.ScanRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +50,6 @@ class LinkListener : NotificationListenerService() {
             return parts.joinToString("\n")
         }
         fun component(c: Context) = ComponentName(c, LinkListener::class.java)
-        fun allowed(c: Context) = c.getSystemService(NotificationManager::class.java).isNotificationListenerAccessGranted(component(c))
+        fun allowed(c: Context) = BuildConfig.FULL && c.getSystemService(NotificationManager::class.java).isNotificationListenerAccessGranted(component(c))
     }
 }

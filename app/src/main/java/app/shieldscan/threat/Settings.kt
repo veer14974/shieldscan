@@ -18,6 +18,8 @@ object Settings {
     fun setGuard(c: Context, on: Boolean) = prefs(c).edit { putBoolean("guard", on) }
     /** Watch newly installed apps for 24 hours. Apps installed before it was switched on are left alone. */
     fun watch(c: Context) = guard(c) && prefs(c).getBoolean("watch", false)
+    /** True once the user has decided about the watch, either way. */
+    fun watchChosen(c: Context) = prefs(c).contains("watch")
     fun watchSince(c: Context) = prefs(c).getLong("watchSince", Long.MAX_VALUE)
     fun setWatch(c: Context, on: Boolean, now: Long) = prefs(c).edit { putBoolean("watch", on); if (on) putLong("watchSince", now) }
     /** Check the sites that browsers open. */

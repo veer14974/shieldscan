@@ -62,7 +62,7 @@ class LinkCheckTest {
     }
 
     @Test fun bothBrowserListsAgree() {
-        val xml = java.io.File("src/main/res/xml/browser_guard.xml").readText().substringAfter("android:packageNames=\"").substringBefore('"').split(',').toSet()
+        val xml = java.io.File("src/full/res/xml/browser_guard.xml").readText().substringAfter("android:packageNames=\"").substringBefore('"').split(',').toSet()
         assertEquals(app.shieldscan.links.BrowserGuard.supported, xml)
     }
 }

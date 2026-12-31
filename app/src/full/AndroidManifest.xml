@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only in the "full" build. Play Protect blocks apps with these two permissions when they are installed from a file. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Reads the address bar of browsers, once the user allows it under Accessibility. -->
+        <service
+            android:name="app.shieldscan.links.BrowserGuard"
+            android:exported="true"
+            android:label="@string/guard_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/browser_guard" />
+        </service>
+
+        <!-- Only Android can bind to it, and only after the user allows notification access. -->
+        <service
+            android:name="app.shieldscan.links.LinkListener"
+            android:exported="true"
+            android:label="@string/link_listener"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

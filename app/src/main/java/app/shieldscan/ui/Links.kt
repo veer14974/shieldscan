@@ -36,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.shieldscan.BuildConfig
 import app.shieldscan.LinkActivity
 import app.shieldscan.ScanRepository
 import app.shieldscan.links.BrowserGuard
@@ -81,20 +82,24 @@ import app.shieldscan.watch.Watches
         Watches.syncAsync()
     }
     Title("Phishing protection")
-    Toggle("Check links in notifications", "Warns you when a message, SMS or mail notification contains a phishing link. The text is checked on this phone and not kept.", messages) {
-        val detail = if (Build.VERSION.SDK_INT >= 30) Intent(ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, LinkListener.component(c).flattenToString()) else null
-        try { c.startActivity(detail ?: Intent(ACTION_NOTIFICATION_LISTENER_SETTINGS)) } catch (e: ActivityNotFoundException) { start(c, Intent(ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-        if (it) needGuard()
+    if (BuildConfig.FULL) {
+        Toggle("Check links in notifications", "Warns you when a message, SMS or mail notification contains a phishing link. The text is checked on this phone and not kept.", messages) {
+            val detail = if (Build.VERSION.SDK_INT >= 30) Intent(ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, LinkListener.component(c).flattenToString()) else null
+            try { c.startActivity(detail ?: Intent(ACTION_NOTIFICATION_LISTENER_SETTINGS)) } catch (e: ActivityNotFoundException) { start(c, Intent(ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+            if (it) needGuard()
+        }
+        Toggle("Check sites in your browser", "Works like a browser add-on: reads the address bar and shows a warning when a page looks like phishing. Works in Chrome, Samsung Internet, Firefox, Edge, Brave, Opera and others. It reads nothing else.", pages) {
+            start(c, Intent(ACTION_ACCESSIBILITY_SETTINGS))
+            if (it) { Toast.makeText(c, "Choose \"ShieldScan browser check\" and turn it on", Toast.LENGTH_LONG).show(); needGuard() }
+        }
+        if ((!messages || !pages) && Build.VERSION.SDK_INT >= 33) {
+            Quiet("If Android calls one of these a restricted setting, open App info, tap the three dots at the top, choose \"Allow restricted settings\", then try again.")
+            TextButton({ start(c, Intent(ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", c.packageName, null))) }) { Text("App info") }
+        }
     }
-    Toggle("Check sites in your browser", "Works like a browser add-on: reads the address bar and shows a warning when a page looks like phishing. Works in Chrome, Samsung Internet, Firefox, Edge, Brave, Opera and others. It reads nothing else.", pages) {
-        start(c, Intent(ACTION_ACCESSIBILITY_SETTINGS))
-        if (it) { Toast.makeText(c, "Choose \"ShieldScan browser check\" and turn it on", Toast.LENGTH_LONG).show(); needGuard() }
-    }
-    if ((!messages || !pages) && Build.VERSION.SDK_INT >= 33) {
-        Quiet("If Android calls one of these a restricted setting, open App info, tap the three dots at the top, choose \"Allow restricted settings\", then try again.")
-        TextButton({ start(c, Intent(ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", c.packageName, null))) }) { Text("App info") }
-    }
-    Toggle("Block known phishing sites", "Stops browsers from opening sites on the phishing lists, even before the page loads. Uses Android's VPN feature on this phone only.", web) {
+    Toggle(if (BuildConfig.FULL) "Block known phishing sites" else "Check sites in your browser",
+        if (BuildConfig.FULL) "Stops browsers from opening sites on the phishing lists, even before the page loads. Uses Android's VPN feature on this phone only."
+        else "Blocks known phishing sites in all your browsers, and warns you about lookalikes. Uses Android's VPN feature on this phone only.", web) {
         web = it; Settings.setWeb(c, it)
         if (it) { needGuard(); ScanRepository.freshListsAsync() }
         val ask = if (it && !Partners.otherVpn(c)) VpnService.prepare(c) else null
@@ -106,6 +111,8 @@ import app.shieldscan.watch.Watches
     OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("Paste a link or message to check") }, maxLines = 3,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go), keyboardActions = KeyboardActions(onGo = { check() }))
     OutlinedButton(::check, Modifier.fillMaxWidth(), enabled = text.isNotBlank()) { Text("Check link") }
+
+    Quiet("In other apps: select a link or message, then choose \"Check link with ShieldScan\" in the menu, or share it to ShieldScan.")
 
     if (warnings.isNotEmpty()) {
         Text("Recent warnings", style = MaterialTheme.typography.titleSmall)
