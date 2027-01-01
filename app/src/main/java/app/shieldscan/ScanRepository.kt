@@ -3,6 +3,7 @@ package app.shieldscan
 import android.content.Context
 import android.content.pm.PackageManager
 import android.util.Log
+import app.shieldscan.links.Links
 import app.shieldscan.scan.AppReport
 import app.shieldscan.scan.DeviceCheck
 import app.shieldscan.scan.DeviceRoot
@@ -16,6 +17,7 @@ import app.shieldscan.threat.Http
 import app.shieldscan.threat.Reputation
 import app.shieldscan.threat.Settings
 import app.shieldscan.threat.ThreatDb
+import app.shieldscan.watch.Watches
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,6 +28,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -46,14 +49,15 @@ data class ScanState(
 
 sealed interface FileScan {
     data object None : FileScan
-    data object Working : FileScan
-    data class Done(val report: AppReport) : FileScan
+    class Working : FileScan
+    /** [apk] is our own copy; [message] tells how installing it went. */
+    data class Done(val report: AppReport, val apk: File, val installing: Boolean = false, val message: String? = null) : FileScan
     data class Failed(val why: String) : FileScan
 }
 
 object ScanRepository {
     /** Raise this when the scanner or scoring changes, so that saved results are checked again. */
-    private const val ENGINE = 2
+    private const val ENGINE = 3
 
     private val _state = MutableStateFlow(ScanState())
     val state = _state.asStateFlow()
@@ -62,8 +66,13 @@ object ScanRepository {
     private lateinit var ctx: Context
     private val file get() = File(ctx.filesDir, "scan.json")
 
+    private const val HALF_DAY = 12 * 3_600_000L
     fun init(context: Context) {
         ctx = context.applicationContext
+        val resume = File(ctx.cacheDir, RESUME).takeIf { System.currentTimeMillis() - it.lastModified() < 15 * 60_000 }?.let { runCatching { File(ctx.cacheDir, it.readText()) }.getOrNull() }?.takeIf { it.isFile }
+        File(ctx.cacheDir, RESUME).delete()
+        ctx.cacheDir.listFiles { f -> f.name.startsWith("check") && f != resume }.orEmpty().forEach { it.delete() } // left from an earlier run
+        if (resume != null) checkFile { resume }
         scope.launch(Dispatchers.IO) { lock.withLock {
             ThreatDb.load(ctx)
             val (at, saved) = runCatching { read(file.readText()) }.getOrDefault(0L to emptyList())
@@ -73,6 +82,12 @@ object ScanRepository {
 
     fun scanAllAsync() { if (!state.value.scanning) scope.launch { scanAll(true) } }
     fun updateDbAsync(force: Boolean = false) { scope.launch { awaitLoaded(); ThreatDb.update(ctx, if (force) 0 else 30 * 60_000L) } }
+    /** Phishing sites come and go fast, so the lists are fetched when missing or half a day old. Does nothing if no phishing protection is on. */
+    suspend fun freshLists() {
+        awaitLoaded()
+        if (Links.protecting() && ThreatDb.phishingAge() > HALF_DAY) ThreatDb.update(ctx, HALF_DAY)
+    }
+    fun freshListsAsync() { scope.launch { freshLists() } }
     private suspend fun awaitLoaded() { state.first { it.loaded } }
 
     /** Scans everything. [refreshDb] first brings the threat databases up to date. Returns newly flagged apps. */
@@ -98,17 +113,21 @@ object ScanRepository {
     suspend fun scanChanged(): List<AppReport> { awaitLoaded(); return lock.withLock { changedScan() } }
 
     private suspend fun changedScan(): List<AppReport> {
-        if (state.value.scannedAt == 0L) return emptyList() // Nothing to compare with until the first full scan.
         val known = state.value.reports.associate { it.packageName to it.updated }
         val all = ctx.packageManager.getInstalledPackages(0)
-        val changed = all.filter { it.packageName != ctx.packageName && known[it.packageName] != it.lastUpdateTime }.map { it.packageName }
+        // Until the first full scan there is nothing to compare with, so only watched new apps are read.
+        val first = state.value.scannedAt == 0L
+        val changed = all.filter { it.packageName != ctx.packageName && known[it.packageName] != it.lastUpdateTime && (!first || Watches.isActive(it.packageName)) }.map { it.packageName }
         val names = all.map { it.packageName }.toSet()
         val before = state.value.reports.filter { it.needsAttention }.map { it.packageName }.toSet()
         if (changed.isEmpty() && known.keys.all { it in names }) return emptyList()
+        if (changed.isNotEmpty() && ThreatDb.state.value.total == 0) ThreatDb.update(ctx)
         val (fresh, _) = scan(changed, false)
         _state.update { s -> s.copy(reports = sort(s.reports.filter { it.packageName in names && it.packageName !in changed } + fresh)) }
         save()
-        return fresh.filter { it.needsAttention && it.packageName !in before }.onEach { Notifications.appAlert(ctx, it) }
+        val new = if (Settings.guard(ctx)) fresh.filter { it.packageName !in known && !it.isSystem } else emptyList()
+        new.forEach { Notifications.installed(ctx, it, Watches.isActive(it.packageName)) }
+        return fresh.filter { it.needsAttention && it.packageName !in before }.onEach { if (it !in new) Notifications.appAlert(ctx, it) }
     }
 
     private suspend fun scan(names: List<String>, progress: Boolean): Pair<List<AppReport>, List<String>> = withContext(Dispatchers.IO) {
@@ -136,24 +155,50 @@ object ScanRepository {
 
     /** Checks an app file the user picked or shared, before it is installed. */
     fun scanFile(uri: android.net.Uri) {
-        _state.update { it.copy(file = FileScan.Working) }
-        scope.launch(Dispatchers.IO) {
-            awaitLoaded()
-            val tmp = File.createTempFile("check", ".apk", ctx.cacheDir)
-            val result = try {
-                if (ThreatDb.state.value.total == 0) ThreatDb.update(ctx)
+        checkFile {
+            File.createTempFile("check", ".apk", ctx.cacheDir).also { tmp -> try {
                 val input = ctx.contentResolver.openInputStream(uri) ?: throw java.io.IOException("The file could not be opened")
                 input.use { i -> tmp.outputStream().use { o ->
                     val buf = ByteArray(1 shl 16); var n = 0L
                     while (true) { val k = i.read(buf); if (k < 0) break; n += k; if (n > MAX_FILE) throw java.io.IOException("The file is larger than 1 GB"); o.write(buf, 0, k) }
                 } }
-                Scanner(ctx).scanFile(tmp, "An app file, not installed")?.let { FileScan.Done(it) } ?: FileScan.Failed("This file is not an Android app, or it is damaged.")
-            } catch (e: Throwable) { Log.w("Scan", "Could not check a file", e); FileScan.Failed(e.message ?: "The file could not be read") }
-            finally { tmp.delete() }
-            _state.update { it.copy(file = result) }
+            } catch (e: Throwable) { tmp.delete(); throw e } }
         }
     }
-    fun closeFile() = _state.update { it.copy(file = FileScan.None) }
+
+    /** [get] supplies our own copy of the file, which is deleted unless it ends up in the report on screen. */
+    private fun checkFile(get: () -> File) {
+        closeFile()
+        val mine = FileScan.Working()
+        _state.update { it.copy(file = mine) }
+        scope.launch(Dispatchers.IO) {
+            awaitLoaded()
+            var tmp: File? = null
+            val result = try {
+                tmp = get()
+                if (ThreatDb.state.value.total == 0) ThreatDb.update(ctx)
+                Scanner(ctx).scanFile(tmp, "An app file, not installed")?.let { FileScan.Done(it, tmp) } ?: FileScan.Failed("This file is not an Android app, or it is damaged.")
+            } catch (e: Throwable) { Log.w("Scan", "Could not check a file", e); FileScan.Failed(if (e is SecurityException) "The other app did not give ShieldScan access to this file. Use \"Choose a file\" on the Home screen instead." else "The file could not be read.") }
+            // The user may have closed this check or started another one meanwhile.
+            val shown = _state.updateAndGet { if (it.file === mine) it.copy(file = result) else it }.file === result
+            if (result !is FileScan.Done || !shown) tmp?.delete()
+        }
+    }
+    /** Android restarts ShieldScan when the user lets it install apps. The report then comes back by itself. */
+    fun keepFileForRestart() { (state.value.file as? FileScan.Done)?.let { runCatching { File(ctx.cacheDir, RESUME).writeText(it.apk.name) } } }
+    private const val RESUME = "resume"
+    fun closeFile() { (state.value.file as? FileScan.Done)?.apk?.delete(); _state.update { it.copy(file = FileScan.None) } }
+
+    /** Goes ahead with the file that was just checked. Android asks for a last confirmation. */
+    fun installFile() {
+        val f = state.value.file as? FileScan.Done ?: return
+        onFile { it.copy(installing = true, message = null) }
+        scope.launch(Dispatchers.IO) { try { Installer.install(ctx, f.apk) } catch (e: Exception) { Log.e("Install", "Failed", e); installFailed(e.message ?: "Android refused the file.") } }
+    }
+    fun installed() = onFile { it.copy(installing = false, message = INSTALLED) }
+    fun installFailed(why: String) = onFile { it.copy(installing = false, message = why) }
+    private fun onFile(f: (FileScan.Done) -> FileScan.Done) = _state.update { s -> (s.file as? FileScan.Done)?.let { s.copy(file = f(it)) } ?: s }
+    const val INSTALLED = "Installed"
     private const val MAX_FILE = 1L shl 30
 
     fun setTrusted(r: AppReport, on: Boolean) { scope.launch(Dispatchers.IO) { lock.withLock {
@@ -182,7 +227,7 @@ object ScanRepository {
                 add("${res.service}: ${res.text}")
                 if (res.malicious || res.suspicious) {
                     val f = Finding(ONLINE + res.service, res.text, if (res.malicious) 100 else 30)
-                    if (r.isFile) _state.update { s -> (s.file as? FileScan.Done)?.let { s.copy(file = FileScan.Done(addOnline(it.report, f))) } ?: s }
+                    if (r.isFile) _state.update { s -> (s.file as? FileScan.Done)?.let { s.copy(file = it.copy(report = addOnline(it.report, f))) } ?: s }
                     else lock.withLock { replace(r.packageName) { addOnline(it, f) } }
                 }
             }
@@ -221,7 +266,7 @@ object ScanRepository {
         JSONObject().put("p", r.packageName).put("l", r.label).put("v", r.version).put("s", r.isSystem).put("i", r.installer)
             .put("u", r.updated).put("h", r.sha256).put("c", r.cert).put("ve", r.verdict.name).put("sc", r.score).put("r", r.root.name)
             .put("f", r.findings.json()).put("a", r.abilities.json()).put("pe", JSONArray(r.permissions)).put("hc", r.hostCount)
-            .put("m", r.methodsRead).put("t", r.trusted).put("ad", r.adminOn)
+            .put("m", r.methodsRead).put("se", JSONArray(r.sensitive)).put("t", r.trusted).put("ad", r.adminOn)
     })).toString()
 
     internal fun read(json: String): Pair<Long, List<AppReport>> {
@@ -230,7 +275,8 @@ object ScanRepository {
         return o.getLong("at") to List(a.length()) { a.getJSONObject(it).run {
             AppReport(getString("p"), getString("l"), getString("v"), getBoolean("s"), getString("i"), if (current) getLong("u") else 0, getString("h"), getString("c"),
                 Verdict.valueOf(getString("ve")), getInt("sc"), RootUse.valueOf(getString("r")), getJSONArray("f").findings(), getJSONArray("a").findings(),
-                getJSONArray("pe").run { List(length(), ::getString) }, getInt("hc"), getInt("m"), getBoolean("t"), getBoolean("ad"))
+                getJSONArray("pe").run { List(length(), ::getString) }, getInt("hc"), getInt("m"), getBoolean("t"), getBoolean("ad"),
+                sensitive = optJSONArray("se")?.run { List(length(), ::getString) }.orEmpty())
         } }
     }
 }

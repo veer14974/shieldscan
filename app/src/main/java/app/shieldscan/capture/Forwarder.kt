@@ -28,6 +28,8 @@ interface Observer {
     fun host(name: String?, clearHttp: Boolean): Boolean
     val allowed: Boolean
     fun bytes(up: Int, down: Int)
+    /** Every raw packet of this connection, in both directions. */
+    fun packet(raw: ByteArray) {}
 }
 
 /**
@@ -79,19 +81,20 @@ class Forwarder(private val host: Host, private val virtualDns: InetAddress) : R
         val key = Key(p.sport, p.dst, p.dport)
         if (p.proto == UDP) {
             val f = udp[key] ?: try { UdpFlow(key, p) } catch (e: IOException) { return }
+            f.packet(raw)
             f.send(p)
             return
         }
         val f = tcp[key]
         when {
-            f != null && !(p.flags and SYN != 0 && f.isStale(p)) -> f.fromApp(p)
+            f != null && !(p.flags and SYN != 0 && f.isStale(p)) -> { f.packet(raw); f.fromApp(p) }
             p.flags and RST != 0 -> f?.close()
             p.flags and SYN != 0 && p.flags and ACK == 0 -> {
                 f?.close()
                 // Nothing listens on the virtual DNS address except plain DNS. A quick refusal of
                 // encrypted DNS makes Android fall back to lookups that can be checked.
                 if (p.dst == virtualDns && p.dport != 53) refuse(p)
-                else try { TcpFlow(key, p).open() } catch (e: IOException) { refuse(p) } // out of sockets
+                else try { TcpFlow(key, p).run { packet(raw); open() } } catch (e: IOException) { refuse(p) } // out of sockets
             }
             else -> refuse(p)
         }
@@ -107,13 +110,19 @@ class Forwarder(private val host: Host, private val virtualDns: InetAddress) : R
         udp.values.toList().forEach { if (t - it.last > if (it.isDns) 15_000 else 90_000) it.close() }
     }
 
-    private abstract inner class Flow { abstract fun ready(k: SelectionKey); abstract fun close() }
+    private abstract inner class Flow {
+        abstract val obs: Observer
+        abstract fun ready(k: SelectionKey)
+        abstract fun close()
+        fun packet(raw: ByteArray) = obs.packet(raw)
+        fun toApp(raw: ByteArray) { obs.packet(raw); host.toApp(raw) }
+    }
 
     private inner class UdpFlow(val key: Key, first: Packet) : Flow() {
         val src = first.src
         val isDns = key.dport == 53
         var last = now()
-        private val obs = host.opened(UDP, first.src, key.sport, key.dst, key.dport)
+        override val obs = host.opened(UDP, first.src, key.sport, key.dst, key.dport)
         private val ch: DatagramChannel = DatagramChannel.open()
 
         init {
@@ -134,7 +143,7 @@ class Forwarder(private val host: Host, private val virtualDns: InetAddress) : R
                 val name = Sniff.dnsQuestion(data)
                 if (name != null && !obs.host(name, false)) {
                     val no = runCatching { Sniff.dnsRefusal(data) }.getOrNull() ?: return
-                    host.toApp(Packet.udp(key.dst, key.dport, src, key.sport, no))
+                    toApp(Packet.udp(key.dst, key.dport, src, key.sport, no))
                     return
                 }
             } else if (!obs.allowed) return
@@ -151,7 +160,7 @@ class Forwarder(private val host: Host, private val virtualDns: InetAddress) : R
                     val d = ByteArray(n); buf.flip(); buf.get(d)
                     if (isDns) Sniff.dnsQuestion(d)?.let { host.dnsAnswer(it, Sniff.dnsAnswers(d)) }
                     obs.bytes(0, n)
-                    if (n <= 65_507) host.toApp(Packet.udp(key.dst, key.dport, src, key.sport, d))
+                    if (n <= 65_507) toApp(Packet.udp(key.dst, key.dport, src, key.sport, d))
                 }
             } catch (e: IOException) { close() }
         }
@@ -166,7 +175,7 @@ class Forwarder(private val host: Host, private val virtualDns: InetAddress) : R
 
     private inner class TcpFlow(val key: Key, syn: Packet) : Flow() {
         private val src = syn.src
-        private val obs = host.opened(TCP, syn.src, key.sport, key.dst, key.dport)
+        override val obs = host.opened(TCP, syn.src, key.sport, key.dst, key.dport)
         private val ch: SocketChannel = SocketChannel.open()
         private var sel: SelectionKey? = null
 
@@ -223,12 +232,12 @@ class Forwarder(private val host: Host, private val virtualDns: InetAddress) : R
         private fun transmit(s: Segment) {
             if (s.flags and SYN != 0) {
                 lastWindow = minOf(BUFFER, 0xFFFF)
-                host.toApp(Packet.tcp(key.dst, key.dport, src, key.sport, s.seq, rcvNxt, SYN or ACK, lastWindow, options = s.data))
-            } else host.toApp(Packet.tcp(key.dst, key.dport, src, key.sport, s.seq, rcvNxt, s.flags or ACK, window(), s.data))
+                toApp(Packet.tcp(key.dst, key.dport, src, key.sport, s.seq, rcvNxt, SYN or ACK, lastWindow, options = s.data))
+            } else toApp(Packet.tcp(key.dst, key.dport, src, key.sport, s.seq, rcvNxt, s.flags or ACK, window(), s.data))
         }
 
         private fun window(): Int { lastWindow = (BUFFER - queued).coerceAtLeast(0); return (lastWindow shr scale).coerceAtMost(0xFFFF) }
-        private fun ack() = host.toApp(Packet.tcp(key.dst, key.dport, src, key.sport, sndNxt, rcvNxt, ACK, window()))
+        private fun ack() = toApp(Packet.tcp(key.dst, key.dport, src, key.sport, sndNxt, rcvNxt, ACK, window()))
         private fun inFlight() = sndNxt - sndUna
 
         private fun interest() {
@@ -341,7 +350,7 @@ class Forwarder(private val host: Host, private val virtualDns: InetAddress) : R
 
         private fun reset() {
             if (closed) return
-            host.toApp(Packet.tcp(key.dst, key.dport, src, key.sport, sndNxt, rcvNxt, RST or ACK, 0))
+            toApp(Packet.tcp(key.dst, key.dport, src, key.sport, sndNxt, rcvNxt, RST or ACK, 0))
             close()
         }
 
@@ -349,7 +358,7 @@ class Forwarder(private val host: Host, private val virtualDns: InetAddress) : R
     }
 
     companion object {
-        /** Packets never leave the phone at this size, so bigger means less work per byte. */
+        /** The usual size on real networks, so apps see nothing out of the ordinary. */
         const val MTU = 1500
         private const val BUFFER = 256 * 1024
         private const val TICK = 250L

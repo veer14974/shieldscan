@@ -66,6 +66,7 @@ import androidx.core.content.FileProvider
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.shieldscan.R
+import app.shieldscan.AdminReceiver
 import app.shieldscan.FileScan
 import app.shieldscan.Integrity
 import app.shieldscan.GuardService
@@ -73,8 +74,11 @@ import app.shieldscan.ScanRepository
 import app.shieldscan.ScanState
 import app.shieldscan.capture.*
 import app.shieldscan.scan.*
+import app.shieldscan.links.OnDemand
 import app.shieldscan.threat.Settings
 import app.shieldscan.threat.ThreatDb
+import app.shieldscan.watch.Watch
+import app.shieldscan.watch.Watches
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -86,7 +90,7 @@ private enum class Tab(val label: String, val icon: Int) {
 }
 
 /** The look of the header: a 3D shield on a dark ground whose colour follows the state of the phone. */
-private enum class Mood(val shield: Int, val top: Color, val bottom: Color, val glow: Color) {
+internal enum class Mood(val shield: Int, val top: Color, val bottom: Color, val glow: Color) {
     IDLE(R.drawable.shield_lock, Color(0xFF123F3A), Color(0xFF061A1B), Color(0xFF3FC9A8)),
     SAFE(R.drawable.shield_safe, Color(0xFF0D4B3C), Color(0xFF041C18), Color(0xFF3FE0B0)),
     WARN(R.drawable.shield_warn, Color(0xFF5B3508), Color(0xFF1E1105), Color(0xFFFFB04A)),
@@ -103,11 +107,17 @@ fun App(tab: Int, setTab: (Int) -> Unit, selected: String?, select: (String?) ->
         AppScreen(report) { select(null) }
         return
     }
-    (scan.file as? FileScan.Done)?.let {
+    if (scan.file != FileScan.None) {
         BackHandler { ScanRepository.closeFile() }
-        AppScreen(it.report) { ScanRepository.closeFile() }
+        when (val f = scan.file) {
+            is FileScan.Done -> AppScreen(f.report, f) { ScanRepository.closeFile(); if (f.message == ScanRepository.INSTALLED) select(f.report.packageName) }
+            is FileScan.Failed -> Notice(Mood.WARN, "The file could not be checked", f.why, false) { HeroButton("Close") { ScanRepository.closeFile() } }
+            else -> Notice(Mood.IDLE, "Checking the file", "Reading its code and permissions. The app is not being run.", true) {}
+        }
         return
     }
+    var privacy by rememberSaveable { mutableStateOf(false) }
+    if (privacy) { PrivacyScreen { privacy = false }; return }
     BackHandler(tab != 0) { setTab(0) }
     Scaffold(contentWindowInsets = WindowInsets(0), bottomBar = {
         NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -120,7 +130,7 @@ fun App(tab: Int, setTab: (Int) -> Unit, selected: String?, select: (String?) ->
     }) { pad ->
         Box(Modifier.padding(pad).consumeWindowInsets(pad)) {
             when (Tab.entries[tab]) {
-                Tab.HOME -> HomeScreen(scan, { select(it) }, { setTab(1) })
+                Tab.HOME -> HomeScreen(scan, { select(it) }, { setTab(1) }, { privacy = true })
                 Tab.APPS -> AppsScreen(scan) { select(it) }
                 Tab.NETWORK -> NetworkScreen()
                 Tab.DATABASES -> DatabaseScreen()
@@ -131,25 +141,25 @@ fun App(tab: Int, setTab: (Int) -> Unit, selected: String?, select: (String?) ->
 
 // ---------- Building blocks ----------
 
-@Composable private fun Title(t: String) = Text(t, style = MaterialTheme.typography.titleMedium)
-@Composable private fun Quiet(t: String, m: Modifier = Modifier) = Text(t, m, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-@Composable private fun Panel(content: @Composable ColumnScope.() -> Unit) = Surface(
+@Composable internal fun Title(t: String) = Text(t, style = MaterialTheme.typography.titleMedium)
+@Composable internal fun Quiet(t: String, m: Modifier = Modifier) = Text(t, m, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+@Composable internal fun Panel(content: @Composable ColumnScope.() -> Unit) = Surface(
     Modifier.fillMaxWidth().padding(horizontal = 16.dp), RoundedCornerShape(24.dp), MaterialTheme.colorScheme.surfaceContainerLow) {
     Column(Modifier.padding(20.dp), Arrangement.spacedBy(12.dp), content = content)
 }
-private fun ago(t: Long) = if (System.currentTimeMillis() - t < 60_000) "just now"
+internal fun ago(t: Long) = if (System.currentTimeMillis() - t < 60_000) "just now"
     else DateUtils.getRelativeTimeSpanString(t, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString().lowercase()
 private fun plural(n: Int, one: String, many: String = one + "s") = "%,d %s".format(n, if (n == 1) one else many)
 private fun short(n: Int) = if (n >= 10_000) "${n / 1000}K" else "%,d".format(n)
 
 /** A page that scrolls under a dark status bar strip, starting with a header. */
-@Composable private fun Page(mood: Mood, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) = Box(Modifier.fillMaxSize().imePadding()) {
+@Composable internal fun Page(mood: Mood, content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) = Box(Modifier.fillMaxSize().imePadding()) {
     val top by animateColorAsState(mood.top, label = "top")
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(top))
 }
 
-@Composable private fun Hero(mood: Mood, title: String, text: String, shieldSize: Int = 172, spinning: Boolean = false, progress: Float? = null,
+@Composable internal fun Hero(mood: Mood, title: String, text: String, shieldSize: Int = 172, spinning: Boolean = false, progress: Float? = null,
                              onBack: (() -> Unit)? = null, extra: @Composable ColumnScope.() -> Unit = {}) {
     val top by animateColorAsState(mood.top, label = "top"); val bottom by animateColorAsState(mood.bottom, label = "bottom")
     val glow by animateColorAsState(mood.glow, label = "glow")
@@ -184,9 +194,9 @@ private fun short(n: Int) = if (n >= 10_000) "${n / 1000}K" else "%,d".format(n)
     }
 }
 
-@Composable private fun HeroButton(label: String, enabled: Boolean = true, onClick: () -> Unit) = Button(onClick, Modifier.fillMaxWidth().padding(top = 8.dp).height(52.dp), enabled,
+@Composable internal fun HeroButton(label: String, enabled: Boolean = true, onClick: () -> Unit) = Button(onClick, Modifier.fillMaxWidth().padding(top = 8.dp).height(52.dp), enabled,
     colors = ButtonDefaults.buttonColors(Color.White, Color(0xFF07352B), Color.White.copy(alpha = .3f), Color.White.copy(alpha = .8f))) { Text(label, style = MaterialTheme.typography.titleSmall) }
-@Composable private fun HeroOutline(label: String, onClick: () -> Unit) = OutlinedButton(onClick, Modifier.fillMaxWidth().height(48.dp),
+@Composable internal fun HeroOutline(label: String, onClick: () -> Unit) = OutlinedButton(onClick, Modifier.fillMaxWidth().height(48.dp),
     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White), border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .4f))) { Text(label) }
 
 @Composable private fun Stats(vararg s: Pair<String, String>) = Row(Modifier.fillMaxWidth().padding(top = 12.dp)) {
@@ -196,7 +206,7 @@ private fun short(n: Int) = if (n >= 10_000) "${n / 1000}K" else "%,d".format(n)
     } }
 }
 
-@Composable private fun Toggle(title: String, detail: String, on: Boolean, set: (Boolean) -> Unit) = Row(
+@Composable internal fun Toggle(title: String, detail: String, on: Boolean, set: (Boolean) -> Unit) = Row(
     Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = set), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
     Column(Modifier.weight(1f)) { Text(title, style = MaterialTheme.typography.bodyLarge); Quiet(detail) }
     Switch(on, null)
@@ -230,9 +240,58 @@ private fun short(n: Int) = if (n >= 10_000) "${n / 1000}K" else "%,d".format(n)
     if (r.verdict != Verdict.CLEAN) Badge(if (trusted) "Trusted" else r.verdict.label, if (trusted) MaterialTheme.colorScheme.onSurfaceVariant else r.verdict.color())
 }
 
+/** A whole-screen message with the shield. */
+@Composable private fun Notice(mood: Mood, title: String, text: String, busy: Boolean, extra: @Composable ColumnScope.() -> Unit) =
+    Surface(color = MaterialTheme.colorScheme.background) { Page(mood) { item { Hero(mood, title, text, spinning = busy, extra = extra) } } }
+
+/** What an app may ask for, in plain words. */
+@Composable private fun AccessPanel(r: AppReport) = Panel {
+    val all = SensitiveAccess.of(r.sensitive)
+    Title(if (r.isFile) "What it will be able to ask for" else "Sensitive access it can ask for")
+    if (all.isEmpty()) Quiet("Nothing sensitive.")
+    all.forEach { Column { Text(it.short.replaceFirstChar(Char::uppercase), style = MaterialTheme.typography.bodyLarge); Quiet(it.meaning) } }
+    if (all.isNotEmpty()) Quiet("Android asks you before an app can use most of these. Say no to anything the app has no reason to need.")
+}
+
+private fun left(w: Watch): String = ((w.end - System.currentTimeMillis()).coerceAtLeast(0) / 60_000).let { m -> if (m >= 60) "${m / 60} h left" else "$m min left" }
+private fun duration(ms: Long): String = (ms / 60_000).let { m -> if (m >= 60) "${m / 60} h ${m % 60} min" else "$m min" }
+private fun summary(w: Watch) = "${plural(w.hosts.size, "address", "addresses")}, " + if (w.alerts == 0) "nothing suspicious" else plural(w.alerts, "warning")
+
+@Composable private fun WatchPanel(w: Watch, c: Context) = Panel {
+    Title(if (w.done) "24-hour watch: ended" else "24-hour watch: ${left(w)}")
+    val skipped = w.pkg in Settings.excluded(c)
+    if (!w.done && (skipped || !Watches.canCapture())) Text(
+        if (skipped) "Its traffic is not recorded, because you left this app out of capture." else "Its traffic is not recorded right now. Another VPN is in use, or ShieldScan has not been allowed to capture.",
+        color = Verdict.REVIEW.color(), style = MaterialTheme.typography.bodyMedium)
+    Quiet("Traffic recorded for ${duration(w.capturedMs)}. Sent ${Formatter.formatShortFileSize(c, w.up)}, received ${Formatter.formatShortFileSize(c, w.down)}.")
+    if (w.events.isEmpty()) Quiet("Nothing suspicious so far.".takeIf { !w.done } ?: "Nothing suspicious was seen.")
+    w.events.sortedByDescending { it.at }.take(12).forEach { e -> Column {
+        Text(e.text, style = MaterialTheme.typography.bodyMedium, color = if (e.alert) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+        Quiet(DateUtils.formatDateTime(c, e.at, DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL))
+    } }
+    if (w.hosts.isNotEmpty()) {
+        var all by rememberSaveable { mutableStateOf(false) }
+        Text("Addresses it contacted", style = MaterialTheme.typography.titleSmall)
+        w.hosts.sortedWith(compareByDescending<app.shieldscan.watch.HostUse> { it.threat != null }.thenByDescending { it.up + it.down }).take(if (all) 400 else 6).forEach { h ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(h.host, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                    h.threat?.let { Text((if (h.blocked) "Blocked. " else "") + it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    if (h.notes.isNotEmpty()) Text(h.notes.joinToString(), color = Verdict.REVIEW.color(), style = MaterialTheme.typography.bodySmall)
+                }
+                Quiet("↑ ${Formatter.formatShortFileSize(c, h.up)}  ↓ ${Formatter.formatShortFileSize(c, h.down)}")
+            }
+        }
+        if (w.hosts.size > 6) TextButton({ all = !all }) { Text(if (all) "Show fewer" else "Show all ${w.hosts.size}") }
+    }
+    val rec = Watches.recording(w)
+    if (w.capturedMs > 0 && rec.exists()) OutlinedButton({ share(c, rec.path) }, Modifier.fillMaxWidth()) { Text("Share recording (.pcap)") }
+    if (!w.done) TextButton({ Watches.stop(w) }, Modifier.fillMaxWidth()) { Text("End the watch now") }
+}
+
 // ---------- Home ----------
 
-@Composable private fun HomeScreen(s: ScanState, open: (String) -> Unit, showApps: () -> Unit) {
+@Composable private fun HomeScreen(s: ScanState, open: (String) -> Unit, showApps: () -> Unit, showPrivacy: () -> Unit) {
     val c = LocalContext.current
     val db by ThreatDb.state.collectAsStateWithLifecycle()
     val bad = s.reports.filter { it.needsAttention }
@@ -247,6 +306,20 @@ private fun short(n: Int) = if (n >= 10_000) "${n / 1000}K" else "%,d".format(n)
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(ScanRepository::scanFile) }
     var guard by remember { mutableStateOf(Settings.guard(c)) }
     var deep by remember { mutableStateOf(Settings.deep(c)) }
+    var watch by remember { mutableStateOf(Settings.watch(c)) }
+    val watches by Watches.state.collectAsStateWithLifecycle()
+    var admin by remember { mutableStateOf(AdminReceiver.on(c)) }
+    var partners by remember { mutableStateOf(emptyList<Partner>()) }
+    var always by remember { mutableStateOf(false) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { partners = Partners.find(c); admin = AdminReceiver.on(c); always = Settings.web(c) && !OnDemand.allowed(c); onPauseOrDispose { } }
+    // Without this consent the watch still follows permissions, only not traffic, so it is switched on either way.
+    val vpn = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { Watches.syncAsync() }
+    fun setWatch(on: Boolean) {
+        watch = on
+        if (on) { if (!guard) { guard = true; GuardService.set(c, true) }; notify() }
+        Watches.set(on)
+        if (on && !Partners.otherVpn(c)) VpnService.prepare(c)?.let(vpn::launch) // asking would switch another VPN off
+    }
     val genuine = remember { Integrity.verified(c) }
     Page(mood) {
         if (!genuine) item { Surface(Modifier.fillMaxWidth().padding(16.dp), RoundedCornerShape(20.dp), MaterialTheme.colorScheme.errorContainer) {
@@ -278,24 +351,44 @@ private fun short(n: Int) = if (n >= 10_000) "${n / 1000}K" else "%,d".format(n)
                 if (bad.size > 4) TextButton(showApps, Modifier.padding(horizontal = 12.dp)) { Text("Show all ${bad.size}") }
             }
         } }
+        val now = watches.filter { !it.done }
+        if (now.isNotEmpty()) item { Panel {
+            Title("New apps being watched")
+            now.forEach { w -> Row(Modifier.fillMaxWidth().clickable { open(w.pkg) }, Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                AppIcon(w.pkg)
+                Column(Modifier.weight(1f)) { Text(w.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis); Quiet("${left(w)}, ${summary(w)}") }
+                if (w.alerts > 0) Badge("Check", Verdict.SUSPICIOUS.color())
+            } }
+        } }
+        if (always) item { Panel { Title("Keep the VPN off until it is needed"); OnDemandAsk() } }
+        if (!watch && !Settings.watchChosen(c)) item { Panel {
+            Title("New apps are not watched yet")
+            Quiet("ShieldScan can monitor every app you install for its first 24 hours. Only that one app is monitored, never the others.")
+            OutlinedButton({ setWatch(true) }, Modifier.fillMaxWidth()) { Text("Watch every new app") }
+        } }
         item { Panel {
             Title("Protection")
-            Toggle("Real-time protection", "Checks apps the moment they are installed. Keeps a silent notification.", guard) { guard = it; if (it) notify(); GuardService.set(c, it) }
+            Toggle("Real-time protection", "Checks apps the moment they are installed. Keeps a silent notification.", guard) {
+                guard = it; if (it) notify(); GuardService.set(c, it); watch = Settings.watch(c)
+                if (it && !Settings.watchChosen(c)) setWatch(true) // both belong together, unless the user decided otherwise
+            }
+            Toggle("Watch every new app for 24 hours", "Each app you install is monitored on its own: only its traffic is recorded, and you are warned about suspicious activity. All other apps are left out. The VPN stays connected for those 24 hours, so no other VPN can run meanwhile.", watch, ::setWatch)
+            Toggle("Protect ShieldScan from removal", "Makes it a device administrator, so nothing can uninstall it until you switch this off. It gets no other control over your phone.", admin) {
+                if (it) start(c, AdminReceiver.ask(c)) else { AdminReceiver.off(c); admin = false }
+            }
             Toggle("Deep scan", "Also reads the code of preinstalled apps. Scans take longer.", deep) { deep = it; Settings.setDeep(c, it) }
         } }
+        item { PhishingPanel { if (!guard) { guard = true; GuardService.set(c, true) }; notify() } }
         item { Panel {
             Title("Check a file before installing")
-            Quiet("Pick a downloaded .apk, or share one to ShieldScan from another app.")
-            when (val f = s.file) {
-                FileScan.Working -> { LinearProgressIndicator(Modifier.fillMaxWidth()); Quiet("Checking the file") }
-                is FileScan.Failed -> Text(f.why, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-                else -> {}
-            }
+            Quiet("Pick a downloaded .apk, or choose ShieldScan when you open one. You see what it can access, then decide whether to install it.")
             OutlinedButton({ try { pick.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream")) } catch (e: ActivityNotFoundException) {
-                Toast.makeText(c, "This phone has no file picker", Toast.LENGTH_LONG).show() } }, Modifier.fillMaxWidth(), enabled = s.file != FileScan.Working) { Text("Choose a file") }
+                Toast.makeText(c, "This phone has no file picker", Toast.LENGTH_LONG).show() } }, Modifier.fillMaxWidth()) { Text("Choose a file") }
         } }
+        if (partners.isNotEmpty()) item { PartnerPanel(partners) }
         item { PhonePanel(s, c) }
         if (s.unreadable.isNotEmpty()) item { Panel { Title("Not scanned"); Quiet("These apps could not be read: ${s.unreadable.joinToString()}") } }
+        item { TextButton(showPrivacy, Modifier.fillMaxWidth()) { Text("Privacy policy") } }
     }
 }
 
@@ -309,7 +402,7 @@ private fun short(n: Int) = if (n >= 10_000) "${n / 1000}K" else "%,d".format(n)
     s.checks.forEach { CheckRow(it.title, it.detail, it.ok) { start(c, Intent(it.action)) } }
 }
 
-@Composable private fun CheckRow(title: String, detail: String, ok: Boolean, fix: (() -> Unit)?) = Row(
+@Composable internal fun CheckRow(title: String, detail: String, ok: Boolean, fix: (() -> Unit)?) = Row(
     Modifier.fillMaxWidth().let { m -> if (!ok && fix != null) m.clickable(onClick = fix) else m }, Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
     Icon(if (ok) Icons.Default.CheckCircle else Icons.Default.Warning, if (ok) "Fine" else "Needs a look", Modifier.size(24.dp), (if (ok) Verdict.CLEAN else Verdict.REVIEW).color())
     Column(Modifier.weight(1f)) { Text(title, style = MaterialTheme.typography.bodyLarge); Quiet(detail) }
@@ -352,15 +445,34 @@ private enum class Filter(val label: String, val test: (AppReport) -> Boolean) {
     extra()
 }
 
-@Composable private fun AppScreen(r: AppReport, back: () -> Unit) {
+/** Go ahead or stop. Only Android itself can install, so it asks once more afterwards. */
+@Composable private fun InstallChoice(r: AppReport, f: FileScan.Done, back: () -> Unit) {
+    val c = LocalContext.current
+    val allow = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { if (c.packageManager.canRequestPackageInstalls()) ScanRepository.installFile() }
+    fun install() { if (c.packageManager.canRequestPackageInstalls()) ScanRepository.installFile()
+        else try { ScanRepository.keepFileForRestart(); allow.launch(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.fromParts("package", c.packageName, null))) }
+        catch (e: ActivityNotFoundException) { ScanRepository.installFailed("This phone does not let ShieldScan install apps.") } }
+    if (f.message == ScanRepository.INSTALLED) { HeroButton("Installed. Show details", onClick = back); return }
+    Text(when { r.verdict >= Verdict.SUSPICIOUS -> "We advise against installing this."
+        r.verdict == Verdict.REVIEW -> "Read the reasons below before you decide."
+        else -> "Nothing suspicious was found. Still, only install files from sources you trust." }, color = Color.White, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+    val can = SensitiveAccess.sentence(r.sensitive)
+    Text(if (can.isEmpty()) "It asks for no sensitive permissions." else "It can ask for: $can.", color = Color.White.copy(alpha = .85f), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+    f.message?.let { Text(it, color = Color(0xFFFFC9C5), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center) }
+    val go = if (f.installing) "Waiting for Android" else if (r.verdict >= Verdict.SUSPICIOUS) "Install anyway" else "Install"
+    if (r.verdict >= Verdict.SUSPICIOUS) { HeroButton("Don't install", onClick = back); HeroOutline(go) { if (!f.installing) install() } }
+    else { HeroButton(go, !f.installing) { install() }; HeroOutline("Don't install", back) }
+}
+
+@Composable private fun AppScreen(r: AppReport, file: FileScan.Done? = null, back: () -> Unit) {
     val c = LocalContext.current; val scope = rememberCoroutineScope()
+    val watches by Watches.state.collectAsStateWithLifecycle()
     var online by remember { mutableStateOf<List<String>?>(null) }
     var busy by remember { mutableStateOf(false) }
     Surface(color = MaterialTheme.colorScheme.background) { Page(r.verdict.mood()) {
         item { Hero(r.verdict.mood(), r.label, "${r.verdict.label}. Risk score ${r.score} of 100.", 120, onBack = back) {
             when {
-                r.isFile -> Text(if (r.verdict >= Verdict.SUSPICIOUS) "Do not install this file. Delete it." else if (r.verdict == Verdict.REVIEW) "Read the reasons below before you install it." else "Nothing suspicious was found. Still, only install files from sources you trust.",
-                    color = Color.White, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+                file != null -> InstallChoice(r, file, back)
                 r.isSystem -> {
                     Text("This app came with the phone, so it can't be uninstalled. You can disable it in its settings.", color = Color.White.copy(alpha = .78f), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
                     HeroButton("Open app settings") { openSettings(c, r.packageName) }
@@ -375,6 +487,8 @@ private enum class Filter(val label: String, val test: (AppReport) -> Boolean) {
                 }
             }
         } }
+        if (file == null) watches.filter { it.pkg == r.packageName }.maxByOrNull { it.start }?.let { item { WatchPanel(it, c) } }
+        item { AccessPanel(r) }
         if (r.findings.isNotEmpty()) item { Panel { Title("Why"); r.findings.forEach { FindingRow(it) } } }
         item { Panel {
             Title("Root access"); Text(r.root.label, style = MaterialTheme.typography.bodyLarge)
@@ -395,7 +509,7 @@ private enum class Filter(val label: String, val test: (AppReport) -> Boolean) {
                 else "This app contains no readable code.")
             r.abilities.forEach { FindingRow(it) }
         } }
-        item { Panel { Title(if (r.isFile) "Sensitive permissions it asks for" else "Sensitive permissions it holds"); Quiet(r.permissions.joinToString("\n") { it.lowercase().replace('_', ' ').replaceFirstChar(Char::uppercase) }.ifEmpty { "None" }) } }
+        if (!r.isFile) item { Panel { Title("Permissions it has now"); Quiet(r.permissions.joinToString("\n") { it.lowercase().replace('_', ' ').replaceFirstChar(Char::uppercase) }.ifEmpty { "None" }) } }
         item { Panel {
             Title("Details")
             SelectionContainer { Text("${r.packageName}\nVersion ${r.version}\nInstalled from: ${r.installer}\n\nFile SHA-256\n${r.sha256}\n\nCertificate SHA-256\n${r.cert.ifEmpty { "Not readable" }}",
@@ -413,7 +527,7 @@ private enum class Filter(val label: String, val test: (AppReport) -> Boolean) {
     Quiet(f.detail)
 }
 
-private fun start(c: Context, i: Intent) = try { c.startActivity(i) } catch (e: ActivityNotFoundException) {
+internal fun start(c: Context, i: Intent) = try { c.startActivity(i) } catch (e: ActivityNotFoundException) {
     Toast.makeText(c, "This phone has no screen for that", Toast.LENGTH_LONG).show() }
 private fun openSettings(c: Context, p: String) = start(c, Intent(ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", p, null)))
 private fun uninstall(c: Context, p: String) = start(c, Intent(Intent.ACTION_DELETE, Uri.fromParts("package", p, null)))
@@ -484,8 +598,10 @@ private data class PickApp(val pkg: String, val label: String)
         item { Bar(when {
             threats.isNotEmpty() -> plural(threats.size, "dangerous address", "dangerous addresses") + if (threats.all { it.blocked }) " blocked" else ""
             s.running -> "Capturing"
+            s.watching.isNotEmpty() -> "Watching ${plural(s.watching.size, "new app")}"
+            s.web -> "Blocking known phishing sites"
             else -> "Capture is off"
-        }, if (used) "Watching which app connects where." + if (s.fileFull) " The recording is full, but connections are still checked." else ""
+        }, if (s.watching.isNotEmpty() && !used) "Only new apps are recorded. Start a full capture to see every app." else if (s.web && !used) "Only the sites your browsers open are checked. Start a full capture to see every app." else if (used) "Watching which app connects where." + if (s.fileFull) " The recording is full, but connections are still checked." else ""
             else "See which app connects where, and check each address against the threat databases. Nothing is uploaded.", mood) {
             s.error?.let { Text(it, color = Color(0xFFFFC9C5), style = MaterialTheme.typography.bodyMedium) }
             if (used) Stats("${s.connections.map { it.uid }.distinct().size}" to "Apps", "${s.connections.size}" to "Addresses", Formatter.formatShortFileSize(c, s.connections.sumOf { it.up + it.down }) to "Traffic")

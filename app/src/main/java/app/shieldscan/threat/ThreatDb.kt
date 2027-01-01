@@ -130,6 +130,9 @@ object ThreatDb {
         }
     }
 
+    /** How long ago the list of phishing sites was fetched, or a very long time if it is missing. */
+    fun phishingAge(): Long = _state.value.sources.first { it.source.id == "phishing" }.let { if (it.count == 0) Long.MAX_VALUE else System.currentTimeMillis() - it.updated }
+
     private fun saveStatus() {
         val o = JSONObject()
         _state.value.sources.forEach { o.put(it.source.id, JSONObject().put("updated", it.updated).put("error", it.error ?: "")) }

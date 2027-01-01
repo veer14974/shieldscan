@@ -42,6 +42,7 @@ class MainActivity : ComponentActivity() {
             IntentCompat.getParcelableExtra(i, Intent.EXTRA_STREAM, Uri::class.java)?.let { selected = null; tab = 0; ScanRepository.scanFile(it) }
             return
         }
+        if (i.action == Intent.ACTION_VIEW) { i.data?.takeIf { it.scheme == "content" }?.let { selected = null; tab = 0; ScanRepository.scanFile(it) }; return }
         if (!i.hasExtra(EXTRA_TAB)) return
         tab = i.getIntExtra(EXTRA_TAB, 0).coerceIn(0, 3)
         selected = i.getStringExtra(EXTRA_PACKAGE)

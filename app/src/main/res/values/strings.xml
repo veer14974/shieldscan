@@ -1,1 +1,7 @@
-<resources><string name="app_name">ShieldScan</string><string name="check_file">Check with ShieldScan</string></resources>
+<resources><string name="app_name">ShieldScan</string><string name="check_file">Check with ShieldScan</string><string name="check_link">Check link with ShieldScan</string><string name="link_listener">ShieldScan phishing check</string>
+    <string name="guard_name">ShieldScan browser check</string>
+    <string name="guard_summary">Warns about phishing sites in your browser</string>
+    <string name="guard_why">Reads the address bar of your browser and warns you when a site looks like phishing. It works only in browsers, reads nothing else, and sends nothing from this phone.</string>
+    <string name="admin_why">While this is on, ShieldScan cannot be uninstalled until you switch it off here. It gets no control over your phone: it cannot lock it, erase it or change its settings.</string>
+    <string name="admin_off">ShieldScan can then be uninstalled by anyone who holds this phone.</string>
+</resources>
