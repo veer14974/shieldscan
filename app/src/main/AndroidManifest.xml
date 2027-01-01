@@ -12,6 +12,10 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- To install an app file after the user has read the check of it. Android still asks for confirmation. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Optional, allowed by the user in Settings: to see which app is open, so that the VPN connects only when it is needed. -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
     <!-- An antivirus has to see every installed app. -->
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"

@@ -68,6 +68,16 @@ class LinkCheckTest {
         assertNull(c.clean("")); assertNull(c.clean("chrome://settings.x")); assertEquals("https://a.com", c.clean("https://a.com"))
     }
 
+    @Test fun theVpnFollowsTheAppOnScreen() {
+        val s = app.shieldscan.links.OnDemand.Screen(); val apps = setOf("browser")
+        s.event(1, "home", "A"); assertEquals(false, s.shows(apps))
+        s.event(2, "home", "A"); s.event(1, "browser", "A"); assertEquals(true, s.shows(apps))
+        s.event(1, "browser", "B"); s.event(2, "browser", "A"); assertEquals(true, s.shows(apps)) // another page of the same app
+        s.event(1, "notes", "A"); assertEquals(true, s.shows(apps)) // split screen
+        s.event(24, "browser", "B"); assertEquals(false, s.shows(apps)) // closed by the system
+        s.event(1, "browser", "A"); s.event(16, "android", ""); assertEquals(false, s.shows(apps)) // screen off
+    }
+
     @Test fun bothBrowserListsAgree() {
         val xml = java.io.File("src/full/res/xml/browser_guard.xml").readText().substringAfter("android:packageNames=\"").substringBefore('"').split(',').toSet()
         assertEquals(app.shieldscan.links.BrowserGuard.supported, xml)

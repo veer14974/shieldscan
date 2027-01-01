@@ -25,7 +25,7 @@ uninstall it from inside ShieldScan.
 | Packet capture | `capture/` is a local VPN that records to `.pcap`, names the app behind each connection, and blocks known threats. IPv4 and IPv6, with a per-app bypass list |
 | Check before installing | Open or share an `.apk` with ShieldScan, read what it can access in plain words, then choose **Install** or **Don't install** |
 | Watch every new app | `watch/` follows each newly installed app for 24 hours, one by one: records only that app's traffic and no other app's, warns about dangerous addresses and newly gained access, then sends a summary |
-| Every link you open | A local VPN checks the site names that browsers, and apps that open links themselves (Instagram, Facebook, Telegram and others, listed in `links/Links.kt`), look up. Known phishing sites are blocked, and lookalikes get a warning. Messages are not read, and your default browser stays as it is |
+| Every link you open | A local VPN checks the site names that browsers, and apps that open links themselves (Instagram, Facebook, Telegram and others, listed in `links/Links.kt`), look up. Known phishing sites are blocked, and lookalikes get a warning. Messages are not read, and your default browser stays as it is. With usage access, the VPN connects only while a browser, messenger or mail app is open (`links/OnDemand.kt`); without it, it stays connected |
 | Check one link | Paste a link or message on the Home tab, share it to ShieldScan, or select text in any app and choose **Check link with ShieldScan** |
 | Links in notifications, address bar | Only in the *full* build, see below |
 | Works with other protection | `scan/Partners.kt` shows Play Protect, the maker's own security app (Samsung, Xiaomi and others) and other antivirus apps, and gives way to another VPN |
@@ -82,6 +82,8 @@ fingerprint is sent, and only when you tap "Look up". Some lists are non-commerc
 - **The phishing check is a judgement, not a guarantee.** It uses a list of known sites plus signs such as a bank's name on
   a site that is not the bank's. New or clever fakes can be missed, and an honest site can get a warning.
 - A lookalike is reported while its page loads; it is not blocked.
+- With the VPN connecting on demand, a link tapped in an app that is neither a known messenger, a mail app nor a browser may open
+  before the VPN is up. That first page is then not checked.
 - A link is checked when it is opened, not when the message arrives. While a new app is being watched, only browsers are covered; the in-app
   pages of Instagram, Facebook and the like are left out, so that calls and messages in those apps are never disturbed.
 - The full build's address bar check knows
@@ -114,7 +116,7 @@ installed from a file and declares notification access or an accessibility servi
 Android SDK 36 and JDK 17+.
 
     ./gradlew :app:assembleRelease      # app/build/outputs/apk/standard/release/ and .../full/release/
-    ./gradlew :app:testStandardDebugUnitTest    # 55 unit tests; one of them, which downloads every free feed, only runs with -Plive
+    ./gradlew :app:testStandardDebugUnitTest    # 56 unit tests; one of them, which downloads every free feed, only runs with -Plive
 
 A fresh clone builds an **unsigned** release (and the tamper check stays off, hash empty). To sign and
 turn on the tamper check, make your own keystore and point `keystore.properties` at it:

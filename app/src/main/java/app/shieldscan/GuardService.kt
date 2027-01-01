@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import androidx.core.content.ContextCompat
+import app.shieldscan.links.OnDemand
 import app.shieldscan.threat.Settings
 import app.shieldscan.watch.Watches
 import kotlinx.coroutines.CoroutineScope
@@ -20,7 +21,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Real-time protection. Android only announces new apps to an app that is running, so this keeps
- * ShieldScan alive. Between installs it only looks at watched apps, every five minutes.
+ * ShieldScan alive. Between installs it only looks at watched apps, every five minutes,
+ * and at which app is open if the user wants links checked ([OnDemand]).
  */
 class GuardService : Service() {
     private val scope = CoroutineScope(Dispatchers.IO)
@@ -38,6 +40,7 @@ class GuardService : Service() {
         }, ContextCompat.RECEIVER_NOT_EXPORTED) // PACKAGE_ADDED is a protected system broadcast; no app can forge it
         ScanRepository.catchUp()
         scope.launch { while (true) { Watches.syncAsync(); delay(CHECK) } }
+        scope.launch { OnDemand.run(this@GuardService) }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY

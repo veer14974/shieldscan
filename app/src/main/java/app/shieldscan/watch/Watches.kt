@@ -13,6 +13,7 @@ import android.view.accessibility.AccessibilityManager
 import app.shieldscan.Notifications
 import app.shieldscan.capture.CaptureService
 import app.shieldscan.links.Links
+import app.shieldscan.links.OnDemand
 import app.shieldscan.scan.Partners
 import app.shieldscan.scan.SensitiveAccess
 import app.shieldscan.threat.Settings
@@ -48,8 +49,8 @@ object Watches {
     /** The apps whose traffic should go through the capture now, with their user ids. */
     fun toCapture(): Map<String, Int> = Settings.excluded(ctx).let { out -> active().filter { it.pkg !in out }.associate { it.pkg to it.uid } }
 
-    /** The browsers to protect, if the user wants that. */
-    fun webApps(): Set<String> = if (Settings.web(ctx)) Links.browsers().toSet() - Settings.excluded(ctx) else emptySet()
+    /** The browsers to protect now, if the user wants that. While a new app is recorded, the VPN is connected anyway. */
+    fun webApps(): Set<String> = if (Settings.web(ctx) && (toCapture().isNotEmpty() || !OnDemand.idle(ctx))) Links.browsers().toSet() - Settings.excluded(ctx) else emptySet()
 
     fun recording(w: Watch) = File(File(ctx.filesDir, "captures").apply { mkdirs() }, "watch-${w.pkg}-${w.start / 1000}.pcap")
 
@@ -93,8 +94,12 @@ object Watches {
         save()
         alerts.forEach { (w, e) -> Notifications.watchAlert(ctx, w, e) }
         finished.forEach { Notifications.watchDone(ctx, it) }
-        CaptureService.syncWatch(ctx, toCapture().isNotEmpty() || webApps().isNotEmpty())
+        OnDemand.refresh(ctx)
+        syncCapture()
     }
+
+    /** Connects or disconnects the VPN, whichever is needed now. */
+    fun syncCapture() = CaptureService.syncWatch(ctx, toCapture().isNotEmpty() || webApps().isNotEmpty())
 
     /** Ends one watch early. */
     fun stop(w: Watch) { scope.launch {

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.Telephony
 import app.shieldscan.Notifications
 import app.shieldscan.ScanRepository
 import app.shieldscan.threat.Settings
@@ -82,5 +83,9 @@ object Links {
     private val IN_APP = listOf("com.instagram.android", "com.instagram.lite", "com.instagram.barcelona", "com.facebook.katana", "com.facebook.lite", "com.facebook.orca", "com.facebook.mlite",
         "org.telegram.messenger", "org.telegram.messenger.web", "org.thunderdog.challegram", "com.snapchat.android", "com.zhiliaoapp.musically", "com.ss.android.ugc.trill",
         "com.linkedin.android", "com.twitter.android", "com.reddit.frontpage", "com.pinterest", "com.tencent.mm", "jp.naver.line.android", "com.viber.voip", "in.mohalla.sharechat", "com.quora.android")
+    /** Apps that links arrive in and that open them in the browser. They never go through the VPN; see [OnDemand]. */
+    fun senders(): Set<String> = SENDERS + setOfNotNull(runCatching { Telephony.Sms.getDefaultSmsPackage(ctx) }.getOrNull())
+    private val SENDERS = setOf("com.whatsapp", "com.whatsapp.w4b", "org.thoughtcrime.securesms", "com.discord", "com.google.android.gm", "com.microsoft.office.outlook", "com.samsung.android.email.provider",
+        "com.yahoo.mobile.client.android.mail", "com.google.android.apps.messaging", "com.samsung.android.messaging", "com.google.android.apps.dynamite", "com.microsoft.teams", "com.Slack", "com.truecaller", "com.skype.raider")
     private fun web() = Intent(Intent.ACTION_VIEW, Uri.parse("https://shieldscan.invalid/")).addCategory(Intent.CATEGORY_BROWSABLE)
 }

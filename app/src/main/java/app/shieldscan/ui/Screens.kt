@@ -74,6 +74,7 @@ import app.shieldscan.ScanRepository
 import app.shieldscan.ScanState
 import app.shieldscan.capture.*
 import app.shieldscan.scan.*
+import app.shieldscan.links.OnDemand
 import app.shieldscan.threat.Settings
 import app.shieldscan.threat.ThreatDb
 import app.shieldscan.watch.Watch
@@ -307,7 +308,8 @@ private fun summary(w: Watch) = "${plural(w.hosts.size, "address", "addresses")}
     val watches by Watches.state.collectAsStateWithLifecycle()
     var admin by remember { mutableStateOf(AdminReceiver.on(c)) }
     var partners by remember { mutableStateOf(emptyList<Partner>()) }
-    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { partners = Partners.find(c); admin = AdminReceiver.on(c); onPauseOrDispose { } }
+    var always by remember { mutableStateOf(false) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { partners = Partners.find(c); admin = AdminReceiver.on(c); always = Settings.web(c) && !OnDemand.allowed(c); onPauseOrDispose { } }
     // Without this consent the watch still follows permissions, only not traffic, so it is switched on either way.
     val vpn = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { Watches.syncAsync() }
     fun setWatch(on: Boolean) {
@@ -356,6 +358,7 @@ private fun summary(w: Watch) = "${plural(w.hosts.size, "address", "addresses")}
                 if (w.alerts > 0) Badge("Check", Verdict.SUSPICIOUS.color())
             } }
         } }
+        if (always) item { Panel { Title("Keep the VPN off until it is needed"); OnDemandAsk() } }
         if (!watch && !Settings.watchChosen(c)) item { Panel {
             Title("New apps are not watched yet")
             Quiet("ShieldScan can monitor every app you install for its first 24 hours. Only that one app is monitored, never the others.")
@@ -367,7 +370,7 @@ private fun summary(w: Watch) = "${plural(w.hosts.size, "address", "addresses")}
                 guard = it; if (it) notify(); GuardService.set(c, it); watch = Settings.watch(c)
                 if (it && !Settings.watchChosen(c)) setWatch(true) // both belong together, unless the user decided otherwise
             }
-            Toggle("Watch every new app for 24 hours", "Each app you install is monitored on its own: only its traffic is recorded, and you are warned about suspicious activity. All other apps are left out. Uses Android's VPN feature, so no other VPN can run meanwhile.", watch, ::setWatch)
+            Toggle("Watch every new app for 24 hours", "Each app you install is monitored on its own: only its traffic is recorded, and you are warned about suspicious activity. All other apps are left out. The VPN stays connected for those 24 hours, so no other VPN can run meanwhile.", watch, ::setWatch)
             Toggle("Protect ShieldScan from removal", "Makes it a device administrator, so nothing can uninstall it until you switch this off. It gets no other control over your phone.", admin) {
                 if (it) start(c, AdminReceiver.ask(c)) else { AdminReceiver.off(c); admin = false }
             }

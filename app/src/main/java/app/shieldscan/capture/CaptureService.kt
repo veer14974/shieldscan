@@ -22,6 +22,7 @@ import app.shieldscan.scan.ThreatMatch
 import app.shieldscan.threat.Settings
 import app.shieldscan.threat.ThreatDb
 import app.shieldscan.links.Links
+import app.shieldscan.links.OnDemand
 import app.shieldscan.watch.HostUse
 import app.shieldscan.watch.Watches
 import kotlinx.coroutines.flow.update
@@ -49,7 +50,7 @@ class CaptureService : VpnService() {
             ACTION_WATCH -> {
                 val now = session
                 if (now?.full == true) return START_NOT_STICKY // it covers every app already
-                if (plan.empty || !Watches.canCapture()) { foreground(false, plan); quit() }
+                if (plan.empty || !Watches.canCapture()) quit()
                 else if (now?.plan != plan) switchTo(false, plan)
             }
             else -> if (session?.full != true) switchTo(true, plan)
@@ -69,12 +70,14 @@ class CaptureService : VpnService() {
         val namesOnly = watched.isEmpty() && cm.getLinkProperties(cm.activeNetwork)?.privateDnsServerName == null
         val browsers = Watches.webApps()
         // Chat apps join only while nothing but name lookups passes, so that their messages and calls are never touched.
-        val chats = if (namesOnly && Settings.web(this)) Links.inAppBrowsers() - Settings.excluded(this) else emptySet()
+        val chats = if (namesOnly && browsers.isNotEmpty()) Links.inAppBrowsers() - Settings.excluded(this) else emptySet()
         return Plan(watched, browsers + chats, namesOnly)
     }
 
     private fun foreground(full: Boolean, plan: Plan) {
         val watched = plan.watched
+        // A connection that comes and goes with the browser needs no notification: real-time protection already has one.
+        if (!full && watched.isEmpty() && OnDemand.allowed(this)) return stopForeground(Service.STOP_FOREGROUND_REMOVE)
         val n = if (full) Notifications.capture(this) else Notifications.watching(this, Watches.active().filter { it.pkg in watched }.map { it.label }, plan.web.isNotEmpty())
         try {
             if (Build.VERSION.SDK_INT >= 34) startForeground(Notifications.CAPTURE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)

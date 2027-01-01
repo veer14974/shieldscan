@@ -38,8 +38,8 @@ android {
         applicationId = "app.shieldscan"
         minSdk = 29 // getConnectionOwnerUid(), which ties a connection to an app, is Android 10+
         targetSdk = 36
-        versionCode = 7
-        versionName = "3.3"
+        versionCode = 8
+        versionName = "3.4"
     }
     signingConfigs {
         if (keystoreFile?.exists() == true) create("release") {

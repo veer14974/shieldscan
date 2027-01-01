@@ -11,6 +11,7 @@ import android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS
 import android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS
 import android.provider.Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS
 import android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS
+import android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS
 import android.provider.Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -43,6 +44,7 @@ import app.shieldscan.links.BrowserGuard
 import app.shieldscan.links.LinkListener
 import app.shieldscan.links.LinkReport
 import app.shieldscan.links.Links
+import app.shieldscan.links.OnDemand
 import app.shieldscan.links.Risk
 import app.shieldscan.scan.Partner
 import app.shieldscan.scan.Partners
@@ -73,7 +75,8 @@ import app.shieldscan.watch.Watches
     var messages by remember { mutableStateOf(LinkListener.allowed(c)) }
     var pages by remember { mutableStateOf(BrowserGuard.on(c)) }
     var web by remember { mutableStateOf(Settings.web(c)) }
-    LifecycleResumeEffect(Unit) { messages = LinkListener.allowed(c); pages = BrowserGuard.on(c); web = Settings.web(c); ScanRepository.freshListsAsync(); onPauseOrDispose { } }
+    var always by remember { mutableStateOf(!OnDemand.allowed(c)) }
+    LifecycleResumeEffect(Unit) { messages = LinkListener.allowed(c); pages = BrowserGuard.on(c); web = Settings.web(c); always = !OnDemand.allowed(c); ScanRepository.freshListsAsync(); onPauseOrDispose { } }
     val lists by ThreatDb.state.collectAsStateWithLifecycle()
     val noList = (messages || pages || web) && lists.sources.any { it.source.id == "phishing" && it.count == 0 }
     val warnings by Links.warnings.collectAsStateWithLifecycle()
@@ -104,6 +107,7 @@ import app.shieldscan.watch.Watches
         val ask = if (it && !Partners.otherVpn(c)) VpnService.prepare(c) else null
         if (ask != null) vpn.launch(ask) else Watches.syncAsync()
     }
+    if (web) { if (always) OnDemandAsk() else Quiet("The VPN connects only while a browser, messenger or mail app is open, or a new app is being watched.") }
     if (noList) Quiet(if (lists.updating) "Downloading the lists of known phishing sites\u2026" else "The lists of known phishing sites are not on this phone yet. ShieldScan tries again by itself; until then it only spots lookalikes.")
     var text by rememberSaveable { mutableStateOf("") }
     fun check() { if (text.isNotBlank()) c.startActivity(LinkActivity.show(c, text)) }
@@ -120,6 +124,20 @@ import app.shieldscan.watch.Watches
             Quiet("${w.source}, ${ago(w.at)}. ${w.reason}")
         } }
         TextButton(Links::clear) { Text("Clear warnings") }
+    }
+}
+
+/** Asks for usage access, which lets the VPN disconnect when nothing needs it. */
+@Composable internal fun OnDemandAsk() {
+    val c = LocalContext.current
+    Quiet("The VPN is always connected now. Allow usage access, and it connects only while a browser, messenger or mail app is open. ShieldScan uses this only to see which app is open, and keeps no record of it.")
+    OutlinedButton({
+        try { c.startActivity(Intent(ACTION_USAGE_ACCESS_SETTINGS, Uri.fromParts("package", c.packageName, null))) } catch (e: Exception) { start(c, Intent(ACTION_USAGE_ACCESS_SETTINGS)) }
+        Toast.makeText(c, "Turn on usage access for ShieldScan", Toast.LENGTH_LONG).show()
+    }, Modifier.fillMaxWidth()) { Text("Connect only when needed") }
+    if (Build.VERSION.SDK_INT >= 33) {
+        Quiet("If Android calls this a restricted setting, open App info, tap the three dots at the top, choose \"Allow restricted settings\", then try again.")
+        TextButton({ start(c, Intent(ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", c.packageName, null))) }) { Text("App info") }
     }
 }
 
