@@ -1,2 +1,2 @@
-e8a4ccc4c2ce955753956ae0018bc9c4f027727daae25ce965b64bb50c7eef4a  ShieldScan.apk
+c69471c8e6aba4599c1143b25590460357f93ef8d4da477ff801929fdda232cc  ShieldScan.apk
 49e0b1afbe12e96e7d98d3154fb0edc8dce67164b95e4f3b3430b21dff700f58  ShieldScan-test-threat.apk

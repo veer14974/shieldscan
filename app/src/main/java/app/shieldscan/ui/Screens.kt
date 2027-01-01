@@ -116,6 +116,8 @@ fun App(tab: Int, setTab: (Int) -> Unit, selected: String?, select: (String?) ->
         }
         return
     }
+    var privacy by rememberSaveable { mutableStateOf(false) }
+    if (privacy) { PrivacyScreen { privacy = false }; return }
     BackHandler(tab != 0) { setTab(0) }
     Scaffold(contentWindowInsets = WindowInsets(0), bottomBar = {
         NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
@@ -128,7 +130,7 @@ fun App(tab: Int, setTab: (Int) -> Unit, selected: String?, select: (String?) ->
     }) { pad ->
         Box(Modifier.padding(pad).consumeWindowInsets(pad)) {
             when (Tab.entries[tab]) {
-                Tab.HOME -> HomeScreen(scan, { select(it) }, { setTab(1) })
+                Tab.HOME -> HomeScreen(scan, { select(it) }, { setTab(1) }, { privacy = true })
                 Tab.APPS -> AppsScreen(scan) { select(it) }
                 Tab.NETWORK -> NetworkScreen()
                 Tab.DATABASES -> DatabaseScreen()
@@ -289,7 +291,7 @@ private fun summary(w: Watch) = "${plural(w.hosts.size, "address", "addresses")}
 
 // ---------- Home ----------
 
-@Composable private fun HomeScreen(s: ScanState, open: (String) -> Unit, showApps: () -> Unit) {
+@Composable private fun HomeScreen(s: ScanState, open: (String) -> Unit, showApps: () -> Unit, showPrivacy: () -> Unit) {
     val c = LocalContext.current
     val db by ThreatDb.state.collectAsStateWithLifecycle()
     val bad = s.reports.filter { it.needsAttention }
@@ -386,6 +388,7 @@ private fun summary(w: Watch) = "${plural(w.hosts.size, "address", "addresses")}
         if (partners.isNotEmpty()) item { PartnerPanel(partners) }
         item { PhonePanel(s, c) }
         if (s.unreadable.isNotEmpty()) item { Panel { Title("Not scanned"); Quiet("These apps could not be read: ${s.unreadable.joinToString()}") } }
+        item { TextButton(showPrivacy, Modifier.fillMaxWidth()) { Text("Privacy policy") } }
     }
 }
 

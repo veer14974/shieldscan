@@ -38,8 +38,8 @@ android {
         applicationId = "app.shieldscan"
         minSdk = 29 // getConnectionOwnerUid(), which ties a connection to an app, is Android 10+
         targetSdk = 36
-        versionCode = 8
-        versionName = "3.4"
+        versionCode = 9
+        versionName = "3.5"
     }
     signingConfigs {
         if (keystoreFile?.exists() == true) create("release") {
@@ -69,6 +69,7 @@ android {
         create("standard") { dimension = "access"; isDefault = true; buildConfigField("boolean", "FULL", "false") }
         create("full") { dimension = "access"; versionNameSuffix = "-full"; buildConfigField("boolean", "FULL", "true") }
     }
+    sourceSets["main"].assets.srcDir(rootProject.file("legal")) // the privacy policy, shown in the app
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

@@ -103,6 +103,11 @@ fingerprint is sent, and only when you tap "Look up". Some lists are non-commerc
 - Code that is packed or downloaded after install can't be read; packing itself is reported.
 - "No threats found" is not a guarantee. Keep Play Protect on as well.
 
+## Privacy and store listing
+
+The privacy policy is in [`legal/PRIVACY.md`](legal/PRIVACY.md) and is shown in the app, at the bottom of the Home tab. Texts and images for app stores are in
+[`store/`](store/LISTING.md).
+
 ## Two builds
 
 Google Play Protect [blocks](https://developers.google.com/android/play-protect/warning-dev-guidance) every app that is
